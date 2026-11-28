@@ -1,0 +1,571 @@
+# Panel Solar — vista «Detalle»
+#
+# Desplegada en DOS sitios:
+#   · dashboard panel-de-control → view path "detalle" (completa, con
+#     control incluido)
+#   · dashboard energy-hub       → view path "solar" — SOLO las secciones
+#     de datos (En directo, Batería, Energía de hoy, Estado del sistema).
+#     Las secciones accionables (Control del inversor, Time of Use) viven
+#     en la vista "control-deye" del mismo dashboard.
+#
+# Vista en modo "sections" con los valores y controles más relevantes que
+# expone el Deye SUN-15K-SG05LP3-EU-SM2 (integración solarman, perfil
+# deye_p3). Usa tarjetas Mushroom (instaladas vía HACS) + tarjetas nativas.
+#
+# Convención de signos verificada (ENTITY_AUDIT §4):
+#   · battery_power  < 0 → cargando · > 0 → descargando
+#   · external_power > 0 → importando red · < 0 → exportando
+#   · La FV real es el microinverter (Fronius AC-coupled en puerto GEN);
+#     pv1/pv2 del Deye están a 0 (sin strings DC).
+#
+# ⚠️ io_mode se muestra solo en lectura (Fronius acoplado en GEN — no tocar).
+# ⚠️ switch principal del inversor y button.restart quedan excluidos a propósito.
+#
+# Despliegue: este YAML se aplicó a la vista 3 del dashboard panel-de-control
+# mediante ha_config_set_dashboard (la vista anterior "energy-hub" estaba
+# vacía). También puede pegarse como vista en el editor de configuración.
+
+type: sections
+path: detalle
+title: Detalle
+icon: mdi:solar-panel-large
+max_columns: 4
+badges:
+  - type: entity
+    entity: sensor.garaje_deye_sun_15k_sg05lp3_eu_sm2_microinverter_power
+    name: FV
+    color: accent
+  - type: entity
+    entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_load_power
+    name: Consumo
+  - type: entity
+    entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_external_power
+    name: Red
+  - type: entity
+    entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery
+    name: SOC
+    color: accent
+  - type: entity
+    entity: sensor.esios_pvpc
+    name: PVPC
+sections:
+  # ── 1 · Flujos de potencia en directo ──────────────────────────────
+  - type: grid
+    cards:
+      - type: heading
+        heading: En directo
+        icon: mdi:lightning-bolt-circle
+        badges:
+          - type: button
+            icon: mdi:robot-love-outline
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-dsem
+          - type: button
+            icon: mdi:solar-power
+            tap_action:
+              action: navigate
+              navigation_path: /energy-hub
+      - type: custom:mushroom-entity-card
+        entity: sensor.garaje_deye_sun_15k_sg05lp3_eu_sm2_microinverter_power
+        name: Fotovoltaica
+        icon: mdi:solar-power
+        icon_color: amber
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_load_power
+        name: Consumo vivienda
+        icon: mdi:home-lightning-bolt
+        icon_color: light-blue
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_external_power
+        name: Red (+ imp / − exp)
+        icon: mdi:transmission-tower
+        icon_color: deep-orange
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_power
+        name: Batería (+ desc / − carga)
+        icon: mdi:battery-sync
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_power
+        name: Salida inversor
+        icon: mdi:solar-power-variant
+        icon_color: purple
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_power_losses
+        name: Pérdidas
+        icon: mdi:heat-wave
+        icon_color: grey
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+
+  # ── 2 · Batería SEPLOS ─────────────────────────────────────────────
+  - type: grid
+    cards:
+      - type: heading
+        heading: Batería
+        icon: mdi:battery-high
+      - type: gauge
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery
+        name: SOC
+        min: 0
+        max: 100
+        needle: true
+        severity:
+          green: 35
+          yellow: 20
+          red: 0
+        grid_options:
+          columns: 4
+          rows: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_state
+        name: Estado
+        icon: mdi:battery-heart
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_voltage
+        name: Tensión
+        icon: mdi:sine-wave
+        icon_color: blue
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_current
+        name: Corriente
+        icon: mdi:current-dc
+        icon_color: blue
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_temperature
+        name: Temperatura
+        icon: mdi:thermometer
+        icon_color: deep-orange
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_soh
+        name: SOH
+        icon: mdi:battery-heart-variant
+        icon_color: pink
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_capacity
+        name: Capacidad
+        icon: mdi:battery-check
+        icon_color: teal
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 4
+
+  # ── 3 · Energía de hoy ─────────────────────────────────────────────
+  - type: grid
+    cards:
+      - type: heading
+        heading: Energía de hoy
+        icon: mdi:counter
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_production
+        name: Producción FV
+        icon: mdi:solar-power
+        icon_color: amber
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_load_consumption
+        name: Consumo
+        icon: mdi:home-lightning-bolt
+        icon_color: light-blue
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_energy_import
+        name: Importación
+        icon: mdi:transmission-tower-import
+        icon_color: red
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_energy_export
+        name: Exportación
+        icon: mdi:transmission-tower-export
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_battery_charge
+        name: Carga batería
+        icon: mdi:battery-plus
+        icon_color: purple
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_battery_discharge
+        name: Descarga batería
+        icon: mdi:battery-minus
+        icon_color: brown
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_losses
+        name: Pérdidas
+        icon: mdi:heat-wave
+        icon_color: grey
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.autonomia_total
+        name: Autonomía total
+        icon: mdi:home-battery
+        icon_color: cyan
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+
+  # ── 4 · Control del inversor ───────────────────────────────────────
+  - type: grid
+    cards:
+      - type: heading
+        heading: Control del inversor
+        icon: mdi:tune-variant
+      - type: custom:mushroom-entity-card
+        entity: switch.deye_sun_15k_sg05lp3_eu_sm2_battery_grid_charging
+        name: Carga desde red
+        icon: mdi:transmission-tower-import
+        icon_color: red
+        tap_action:
+          action: toggle
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: switch.deye_sun_15k_sg05lp3_eu_sm2_export_surplus
+        name: Exportar excedentes
+        icon: mdi:transmission-tower-export
+        icon_color: green
+        tap_action:
+          action: toggle
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: switch.deye_sun_15k_sg05lp3_eu_sm2_grid_peak_shaving
+        name: Peak shaving
+        icon: mdi:chart-bell-curve
+        icon_color: deep-orange
+        tap_action:
+          action: toggle
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: switch.deye_sun_15k_sg05lp3_eu_sm2_export_asymmetry
+        name: Export. asimétrica
+        icon: mdi:scale-unbalanced
+        icon_color: blue
+        tap_action:
+          action: toggle
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: switch.deye_sun_15k_sg05lp3_eu_sm2_microinverter_export_cut_off
+        name: Corte export. microinv.
+        icon: mdi:solar-power-variant-outline
+        icon_color: purple
+        tap_action:
+          action: toggle
+        grid_options:
+          columns: 4
+      - type: custom:mushroom-entity-card
+        entity: switch.garaje_deye_sun_15k_sg05lp3_eu_sm2_microinverter
+        name: Microinversor (GEN)
+        icon: mdi:solar-power-variant
+        icon_color: amber
+        tap_action:
+          action: toggle
+        grid_options:
+          columns: 4
+      - type: entities
+        title: Modos de trabajo
+        entities:
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_work_mode
+            name: Modo de trabajo
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_energy_pattern
+            name: Prioridad energía
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_time_of_use
+            name: Time of Use
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_battery_operation_mode
+            name: Control batería
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_battery_control_mode
+            name: Tipo batería
+        grid_options:
+          columns: 6
+      - type: entities
+        title: Límites y corrientes
+        entities:
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_battery_max_charging_current
+            name: Corriente carga máx (A)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_battery_max_discharging_current
+            name: Corriente descarga máx (A)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_battery_grid_charging_current
+            name: Corriente carga red (A)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_grid_max_import_power
+            name: Importación máx (W)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_grid_max_export_power
+            name: Exportación máx (W)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_grid_peak_shaving
+            name: Peak shaving (W)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_zero_export_power
+            name: Margen zero-export (W)
+        grid_options:
+          columns: 6
+
+  # ── 5 · Time of Use — franjas horarias ─────────────────────────────
+  # Una tarjeta por franja: hora inicio + SOC objetivo + potencia + fuente.
+  - type: grid
+    cards:
+      - type: heading
+        heading: Time of Use — franjas horarias
+        icon: mdi:clock-time-four-outline
+      - type: entities
+        title: Franja 1
+        entities:
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_1_time
+            name: Inicio
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_1_soc
+            name: SOC objetivo (%)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_1_power
+            name: Potencia (W)
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_1_charging
+            name: Fuente de carga
+        grid_options:
+          columns: 4
+      - type: entities
+        title: Franja 2
+        entities:
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_2_time
+            name: Inicio
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_2_soc
+            name: SOC objetivo (%)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_2_power
+            name: Potencia (W)
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_2_charging
+            name: Fuente de carga
+        grid_options:
+          columns: 4
+      - type: entities
+        title: Franja 3
+        entities:
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_3_time
+            name: Inicio
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_3_soc
+            name: SOC objetivo (%)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_3_power
+            name: Potencia (W)
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_3_charging
+            name: Fuente de carga
+        grid_options:
+          columns: 4
+      - type: entities
+        title: Franja 4
+        entities:
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_4_time
+            name: Inicio
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_4_soc
+            name: SOC objetivo (%)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_4_power
+            name: Potencia (W)
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_4_charging
+            name: Fuente de carga
+        grid_options:
+          columns: 4
+      - type: entities
+        title: Franja 5
+        entities:
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_5_time
+            name: Inicio
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_5_soc
+            name: SOC objetivo (%)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_5_power
+            name: Potencia (W)
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_5_charging
+            name: Fuente de carga
+        grid_options:
+          columns: 4
+      - type: entities
+        title: Franja 6
+        entities:
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_6_time
+            name: Inicio
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_6_soc
+            name: SOC objetivo (%)
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_6_power
+            name: Potencia (W)
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_6_charging
+            name: Fuente de carga
+        grid_options:
+          columns: 4
+
+  # ── 6 · Estado del sistema ─────────────────────────────────────────
+  - type: grid
+    cards:
+      - type: heading
+        heading: Estado del sistema
+        icon: mdi:information-outline
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_device_state
+        name: Inversor
+        icon: mdi:solar-power-variant
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_device_alarm
+        name: Alarma
+        icon: mdi:alarm-light
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_device_fault
+        name: Fallo
+        icon: mdi:alert-circle-check
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_device_relay
+        name: Relé
+        icon: mdi:electric-switch
+        icon_color: blue
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_temperature
+        name: Temp. inversor
+        icon: mdi:thermometer
+        icon_color: deep-orange
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_grid_frequency
+        name: Frecuencia red
+        icon: mdi:sine-wave
+        icon_color: blue
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: select.deye_sun_15k_sg05lp3_eu_sm2_io_mode
+        name: IO Mode (solo lectura)
+        icon: mdi:power-plug
+        icon_color: grey
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: sensor.deye_sun_15k_sg05lp3_eu_sm2_update_interval
+        name: Intervalo poll
+        icon: mdi:timer-refresh
+        icon_color: grey
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: binary_sensor.deye_sun_15k_sg05lp3_eu_sm2_connection
+        name: Conexión logger
+        icon: mdi:wifi
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: binary_sensor.deye_sun_15k_sg05lp3_eu_sm2_grid
+        name: Red presente
+        icon: mdi:transmission-tower
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: binary_sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_alarm
+        name: Alarma batería
+        icon: mdi:battery-alert
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3
+      - type: custom:mushroom-entity-card
+        entity: binary_sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_fault
+        name: Fallo batería
+        icon: mdi:battery-alert-variant-outline
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        grid_options:
+          columns: 3

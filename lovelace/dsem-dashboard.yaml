@@ -167,6 +167,9 @@ views:
           - entity: >-
               sensor.deye_smart_energy_manager_potencia_de_bateria
             name: Batería
+          - entity: >-
+              sensor.garaje_de_ev_charger_cargador_ve_potencia
+            name: Cargador VE
 
   - title: Plan 24 h
     icon: mdi:calendar-clock

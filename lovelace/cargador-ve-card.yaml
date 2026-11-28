@@ -1,0 +1,465 @@
+# Tarjeta de gestión del cargador VE (dé EV Charger · tuya_local)
+#
+# Reemplaza a la `custom:charger-card` de la vista Garaje del dashboard
+# Inicio. Usa solo tarjetas Mushroom + card-mod (ambos instalados vía HACS).
+#
+# Uso: en cualquier vista, añadir tarjeta manual y pegar todo el bloque
+# `type: vertical-stack` (sin esta cabecera).
+
+type: vertical-stack
+cards:
+
+  # ─── Cabecera: imagen del wallbox + estado + métricas + corriente ─
+  - type: horizontal-stack
+    cards:
+      - type: picture
+        image: https://cdn.shopify.com/s/files/1/0655/7925/3805/files/deWallbox22kW_6_32A3-PhasenEV-LadegeratmitApp_RFID_Typ-2Ladekabel.jpg?v=1783507569
+        alt_text: dé EV Charger
+      - type: vertical-stack
+        cards:
+          - type: custom:mushroom-template-card
+            entity: sensor.de_ev_charger_estado
+            primary: Cargador VE
+            secondary: >-
+              {% set s = states('sensor.de_ev_charger_estado') %}
+              {% set lbl = {'sleep':'En reposo','idle':'Inactivo','plugged_in':'Coche conectado','charging':'Cargando','waiting':'En espera','fault':'Fallo','paused':'Pausado','charged':'Carga completada'} %}
+              Garaje · {{ lbl.get(s, s) }}
+              {%- if s == 'charging' %} · {{ (states('sensor.garaje_de_ev_charger_cargador_ve_potencia') | float(0) / 1000) | round(2) }} kW
+              {%- elif s == 'charged' %} · {{ states('sensor.garaje_de_ev_charger_cargador_ve_energia_sesion') | float(0) | round(2) }} kWh cargados
+              {%- endif %}
+            icon: mdi:ev-station
+            color: >-
+              {% set s = states('sensor.de_ev_charger_estado') %}
+              {{ {'charging':'green','charged':'teal','plugged_in':'blue','waiting':'amber','paused':'orange','fault':'red'}.get(s, 'grey') }}
+            badge_icon: >-
+              {% set s = states('sensor.de_ev_charger_estado') %}
+              {{ {'sleep':'mdi:power-sleep','idle':'mdi:power-standby','plugged_in':'mdi:ev-plug-type2','charging':'mdi:lightning-bolt','waiting':'mdi:clock-outline','fault':'mdi:alert-circle','paused':'mdi:pause-circle','charged':'mdi:check-circle'}.get(s, 'mdi:ev-station') }}
+            badge_color: >-
+              {% set s = states('sensor.de_ev_charger_estado') %}
+              {{ {'charging':'green','charged':'teal','plugged_in':'blue','waiting':'amber','paused':'orange','fault':'red'}.get(s, 'grey') }}
+            fill_container: true
+            tap_action:
+              action: more-info
+            card_mod:
+              style: |
+                ha-card {
+                  {% if is_state('sensor.de_ev_charger_estado', 'charging') %}
+                    box-shadow: 0 0 16px 0 rgba(76, 175, 80, .45) !important;
+                    border-color: rgba(76, 175, 80, .6) !important;
+                  {% elif is_state('sensor.de_ev_charger_estado', 'fault') %}
+                    box-shadow: 0 0 16px 0 rgba(244, 67, 54, .55) !important;
+                    border-color: rgba(244, 67, 54, .6) !important;
+                  {% endif %}
+                }
+
+          # Métricas en vivo
+          - type: custom:mushroom-chips-card
+            chips:
+              - type: template
+                entity: sensor.garaje_de_ev_charger_cargador_ve_potencia
+                icon: mdi:lightning-bolt-outline
+                icon_color: "{{ 'green' if states('sensor.garaje_de_ev_charger_cargador_ve_potencia') | float(0) > 50 else 'disabled' }}"
+                content: "{{ (states('sensor.garaje_de_ev_charger_cargador_ve_potencia') | float(0) / 1000) | round(2) }} kW"
+              - type: template
+                entity: number.de_ev_charger_charge_current
+                icon: mdi:current-ac
+                icon_color: blue
+                content: "{{ states('number.de_ev_charger_charge_current') | int(0) }} A"
+              - type: template
+                entity: sensor.garaje_de_ev_charger_cargador_ve_temperatura
+                icon: mdi:thermometer
+                icon_color: "{{ 'red' if states('sensor.garaje_de_ev_charger_cargador_ve_temperatura') | float(0) >= 55 else 'blue' }}"
+                content: "{{ states('sensor.garaje_de_ev_charger_cargador_ve_temperatura') | float(0) | round(0) }} °C"
+              - type: template
+                entity: sensor.garaje_de_ev_charger_cargador_ve_horario
+                icon: mdi:clock-outline
+                icon_color: "{{ 'blue' if [states('input_boolean.cargador_ve_horario_programado'), states('input_boolean.cargador_ve_periodo_2_activo'), states('input_boolean.cargador_ve_periodo_3_activo')] | select('eq', 'on') | list | count > 0 else 'disabled' }}"
+                content: "{{ states('sensor.garaje_de_ev_charger_cargador_ve_horario') }}"
+              # Fuente de energía del VE + carga forzada desde red.
+              # Tap llama a script.cargador_ve_toggle_carga_red: guarda el
+              # modo DSEM previo, fuerza off_grid OFF + DSEM manual (si era
+              # ejecutor); al repetir o al terminar la carga, restaura
+              # el modo DSEM previo y deja off_grid OFF (red conectada).
+              - type: template
+                entity: input_boolean.cargador_ve_forzar_carga_desde_red
+                icon: "{{ 'mdi:transmission-tower-import' if is_state('input_boolean.cargador_ve_forzar_carga_desde_red', 'on') else ('mdi:transmission-tower-off' if is_state('switch.deye_sun_15k_sg05lp3_eu_sm2_off_grid', 'on') else 'mdi:transmission-tower') }}"
+                icon_color: "{{ 'green' if is_state('input_boolean.cargador_ve_forzar_carga_desde_red', 'on') else ('red' if is_state('switch.deye_sun_15k_sg05lp3_eu_sm2_off_grid', 'on') else 'blue') }}"
+                content: "{{ 'VE: Red forzada' if is_state('input_boolean.cargador_ve_forzar_carga_desde_red', 'on') else ('VE: Batería' if is_state('switch.deye_sun_15k_sg05lp3_eu_sm2_off_grid', 'on') else 'VE: Red') }}"
+                tap_action:
+                  action: perform-action
+                  perform_action: script.cargador_ve_toggle_carga_red
+                  confirmation:
+                    text: Conmutar carga forzada desde red — cambia off_grid y el modo DSEM (manual ⇄ modo previo).
+                hold_action:
+                  action: more-info
+              - type: conditional
+                conditions:
+                  - entity: sensor.de_ev_charger_estado
+                    state: charging
+                chip:
+                  type: template
+                  entity: sensor.garaje_de_ev_charger_cargador_ve_energia_sesion
+                  icon: mdi:battery-charging-60
+                  icon_color: green
+                  content: "{{ states('sensor.garaje_de_ev_charger_cargador_ve_energia_sesion') | float(0) | round(2) }} kWh"
+              - type: conditional
+                conditions:
+                  - entity: sensor.de_ev_charger_estado
+                    state: charging
+                chip:
+                  type: template
+                  entity: sensor.garaje_de_ev_charger_cargador_ve_tiempo_carga
+                  icon: mdi:timer-outline
+                  icon_color: green
+                  content: "{{ states('sensor.garaje_de_ev_charger_cargador_ve_tiempo_carga') | int(0) }} min"
+
+          # Consigna de corriente
+          - type: custom:mushroom-number-card
+            entity: number.de_ev_charger_charge_current
+            name: Corriente de carga
+            icon: mdi:current-ac
+            icon_color: blue
+            display_mode: slider
+            fill_container: true
+
+  # ─── Acciones principales ────────────────────────────────────────
+  - type: horizontal-stack
+    cards:
+      - type: custom:mushroom-entity-card
+        entity: button.de_ev_charger_charge
+        name: Iniciar
+        icon: mdi:play
+        icon_color: green
+        layout: vertical
+        fill_container: true
+        secondary_info: none
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.de_ev_charger_charge
+        hold_action:
+          action: none
+      - type: custom:mushroom-entity-card
+        entity: button.de_ev_charger_stop
+        name: Parar
+        icon: mdi:stop
+        icon_color: red
+        layout: vertical
+        fill_container: true
+        secondary_info: none
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.de_ev_charger_stop
+          confirmation:
+            text: ¿Detener la carga?
+        hold_action:
+          action: none
+      - type: custom:mushroom-entity-card
+        entity: button.de_ev_charger_refresh
+        name: Actualizar
+        icon: mdi:refresh
+        icon_color: blue
+        layout: vertical
+        fill_container: true
+        secondary_info: none
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.de_ev_charger_refresh
+        hold_action:
+          action: none
+
+  # ─── Sesión en curso (solo visible cargando/pausada/completada) ──
+  - type: grid
+    columns: 3
+    square: false
+    visibility:
+      - condition: or
+        conditions:
+          - condition: state
+            entity: sensor.de_ev_charger_estado
+            state: charging
+          - condition: state
+            entity: sensor.de_ev_charger_estado
+            state: paused
+          - condition: state
+            entity: sensor.de_ev_charger_estado
+            state: charged
+    cards:
+      - type: custom:mushroom-entity-card
+        entity: sensor.garaje_de_ev_charger_cargador_ve_energia_sesion
+        name: Sesión
+        icon: mdi:ev-plug-type2
+        icon_color: green
+        layout: vertical
+        fill_container: true
+      - type: custom:mushroom-entity-card
+        entity: sensor.garaje_de_ev_charger_cargador_ve_tiempo_carga
+        name: Tiempo
+        icon: mdi:timer-outline
+        icon_color: blue
+        layout: vertical
+        fill_container: true
+      - type: custom:mushroom-template-card
+        entity_id:
+          - sensor.garaje_de_ev_charger_cargador_ve_corriente_l1
+          - sensor.garaje_de_ev_charger_cargador_ve_corriente_l2
+          - sensor.garaje_de_ev_charger_cargador_ve_corriente_l3
+        primary: "{{ states('sensor.garaje_de_ev_charger_cargador_ve_corriente_l1') | float(0) | round(1) }} · {{ states('sensor.garaje_de_ev_charger_cargador_ve_corriente_l2') | float(0) | round(1) }} · {{ states('sensor.garaje_de_ev_charger_cargador_ve_corriente_l3') | float(0) | round(1) }} A"
+        secondary: Corriente L1·L2·L3
+        icon: mdi:sine-wave
+        icon_color: blue
+        vertical: true
+        fill_container: true
+
+  # ─── Programación ────────────────────────────────────────────────
+  # Varios periodos: el DP 151 del cargador solo guarda UNA ventana, así
+  # que la automatización "Aplicar horario" arma en cada momento la
+  # próxima ventana activa (la actual si estamos dentro, o la que
+  # empiece antes) y la rearma al terminar cada periodo. Con todos los
+  # periodos desactivados el cargador queda en modo inmediato (m=0).
+  - type: custom:mushroom-title-card
+    title: Programación
+    subtitle: El cargador ejecuta la próxima ventana activa — se rearma solo al terminar cada periodo
+
+  - type: custom:mushroom-entity-card
+    entity: sensor.garaje_de_ev_charger_cargador_ve_horario
+    name: Ventana armada en el cargador
+    icon: mdi:calendar-sync
+    icon_color: blue
+    fill_container: true
+
+  - type: grid
+    columns: 3
+    square: false
+    cards:
+      - type: custom:mushroom-entity-card
+        entity: input_boolean.cargador_ve_horario_programado
+        name: Periodo 1
+        icon: mdi:numeric-1-circle-outline
+        icon_color: blue
+        secondary_info: state
+        tap_action:
+          action: toggle
+        hold_action:
+          action: none
+      - type: custom:mushroom-entity-card
+        entity: input_datetime.cargador_ve_inicio_carga_programada
+        name: Inicio
+        icon: mdi:clock-start
+        icon_color: blue
+      - type: custom:mushroom-entity-card
+        entity: input_datetime.cargador_ve_fin_carga_programada
+        name: Fin
+        icon: mdi:clock-end
+        icon_color: blue
+      - type: custom:mushroom-entity-card
+        entity: input_boolean.cargador_ve_periodo_2_activo
+        name: Periodo 2
+        icon: mdi:numeric-2-circle-outline
+        icon_color: blue
+        secondary_info: state
+        tap_action:
+          action: toggle
+        hold_action:
+          action: none
+      - type: custom:mushroom-entity-card
+        entity: input_datetime.cargador_ve_periodo_2_inicio
+        name: Inicio
+        icon: mdi:clock-start
+        icon_color: blue
+      - type: custom:mushroom-entity-card
+        entity: input_datetime.cargador_ve_periodo_2_fin
+        name: Fin
+        icon: mdi:clock-end
+        icon_color: blue
+      - type: custom:mushroom-entity-card
+        entity: input_boolean.cargador_ve_periodo_3_activo
+        name: Periodo 3
+        icon: mdi:numeric-3-circle-outline
+        icon_color: blue
+        secondary_info: state
+        tap_action:
+          action: toggle
+        hold_action:
+          action: none
+      - type: custom:mushroom-entity-card
+        entity: input_datetime.cargador_ve_periodo_3_inicio
+        name: Inicio
+        icon: mdi:clock-start
+        icon_color: blue
+      - type: custom:mushroom-entity-card
+        entity: input_datetime.cargador_ve_periodo_3_fin
+        name: Fin
+        icon: mdi:clock-end
+        icon_color: blue
+
+  # ─── Ajustes ─────────────────────────────────────────────────────
+  - type: custom:mushroom-title-card
+    title: Ajustes
+
+  # Acción al enchufar — las opciones del select vienen del fabricante en
+  # inglés (Prompt/Charge/Idle); se muestra un control segmentado en español
+  # que escribe el valor interno con select.select_option.
+  - type: custom:mushroom-template-card
+    entity: select.de_ev_charger_plug_in_action
+    icon: mdi:ev-plug-type2
+    icon_color: blue
+    primary: Acción al enchufar
+    secondary: "{{ {'Prompt':'Preguntar','Charge':'Cargar','Idle':'En espera'}.get(states('select.de_ev_charger_plug_in_action'), 'Desconocida') }}"
+    fill_container: true
+    tap_action:
+      action: more-info
+
+  - type: custom:mushroom-chips-card
+    alignment: center
+    chips:
+      - type: template
+        entity: select.de_ev_charger_plug_in_action
+        icon: mdi:help-circle-outline
+        icon_color: "{{ 'blue' if is_state('select.de_ev_charger_plug_in_action', 'Prompt') else 'disabled' }}"
+        content: Preguntar
+        tap_action:
+          action: perform-action
+          perform_action: select.select_option
+          data:
+            entity_id: select.de_ev_charger_plug_in_action
+            option: Prompt
+        hold_action:
+          action: none
+      - type: template
+        entity: select.de_ev_charger_plug_in_action
+        icon: mdi:lightning-bolt
+        icon_color: "{{ 'green' if is_state('select.de_ev_charger_plug_in_action', 'Charge') else 'disabled' }}"
+        content: Cargar
+        tap_action:
+          action: perform-action
+          perform_action: select.select_option
+          data:
+            entity_id: select.de_ev_charger_plug_in_action
+            option: Charge
+        hold_action:
+          action: none
+      - type: template
+        entity: select.de_ev_charger_plug_in_action
+        icon: mdi:pause-circle-outline
+        icon_color: "{{ 'amber' if is_state('select.de_ev_charger_plug_in_action', 'Idle') else 'disabled' }}"
+        content: En espera
+        tap_action:
+          action: perform-action
+          perform_action: select.select_option
+          data:
+            entity_id: select.de_ev_charger_plug_in_action
+            option: Idle
+        hold_action:
+          action: none
+
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: custom:mushroom-entity-card
+        entity: switch.de_ev_charger_nfc
+        name: NFC
+        icon: mdi:nfc-variant
+        icon_color: blue
+        tap_action:
+          action: toggle
+        hold_action:
+          action: none
+      - type: custom:mushroom-entity-card
+        entity: switch.de_ev_charger_unearthed
+        name: Carga sin tierra
+        icon: mdi:earth-off
+        icon_color: orange
+        tap_action:
+          action: toggle
+          confirmation:
+            text: La carga sin tierra anula una protección de seguridad. ¿Continuar?
+        hold_action:
+          action: none
+      - type: custom:mushroom-entity-card
+        entity: automation.cargador_ve_ajustar_corriente_segun_contexto
+        name: Corriente automática
+        icon: mdi:car-electric
+        icon_color: "{{ 'blue' if is_state('automation.cargador_ve_ajustar_corriente_segun_contexto', 'on') else 'disabled' }}"
+        secondary_info: state
+        tap_action:
+          action: toggle
+        hold_action:
+          action: none
+
+  # Reiniciar/Restablecer: solo usuarios autorizados — grupo
+  # administradores y grupo propietario. En las plantillas Jinja del
+  # frontend `user` es solo el nombre (string), por eso se usa la
+  # plantilla JS [[[ ]]] de card_mod, que accede al objeto completo
+  # hass.user (is_admin / is_owner).
+  - type: horizontal-stack
+    card_mod:
+      style: |
+        :host {
+          [[[ return (hass.user.is_admin || hass.user.is_owner) ? '' : 'display: none !important;' ]]]
+        }
+    cards:
+      - type: custom:mushroom-entity-card
+        entity: button.de_ev_charger_reiniciar
+        name: Reiniciar
+        icon: mdi:restart
+        icon_color: amber
+        secondary_info: none
+        fill_container: true
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.de_ev_charger_reiniciar
+          confirmation:
+            text: ¿Reiniciar el cargador?
+        hold_action:
+          action: none
+      - type: custom:mushroom-entity-card
+        entity: button.de_ev_charger_reset
+        name: Restablecer
+        icon: mdi:restart-alert
+        icon_color: red
+        secondary_info: none
+        fill_container: true
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.de_ev_charger_reset
+          confirmation:
+            text: ¿Restablecer el cargador? Se borra el contador de la sesión.
+        hold_action:
+          action: none
+
+  # ─── Información técnica ─────────────────────────────────────────
+  - type: custom:mushroom-chips-card
+    chips:
+      - type: template
+        entity: sensor.garaje_de_ev_charger_cargador_ve_tension_l1
+        icon: mdi:sine-wave
+        icon_color: blue
+        content: "{{ states('sensor.garaje_de_ev_charger_cargador_ve_tension_l1') | float(0) | round(0) }} V"
+      - type: template
+        entity: number.de_ev_charger_maximum_current
+        icon: mdi:gauge
+        icon_color: disabled
+        content: "Máx {{ states('number.de_ev_charger_maximum_current') | int(0) }} A"
+      - type: template
+        entity: sensor.garaje_de_ev_charger_cargador_ve_firmware
+        icon: mdi:chip
+        icon_color: disabled
+        content: "FW {{ states('sensor.garaje_de_ev_charger_cargador_ve_firmware') }}"
+      - type: template
+        entity: sensor.de_ev_charger_estado
+        icon: mdi:history
+        icon_color: disabled
+        content: >-
+          {% set h = state_attr('sensor.de_ev_charger_estado', 'history') | default('{}') | from_json %}
+          Última: {{ h.get('s', '—') }}–{{ h.get('e', '—') }}

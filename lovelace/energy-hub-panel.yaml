@@ -1,0 +1,124 @@
+# Energy Hub — vista "Panel Energía" (dashboard energy-hub, view path "hub")
+# Panel view con la tarjeta custom:home-energy-hub envuelta en un vertical-stack.
+# La segunda tarjeta es un botón transparente superpuesto sobre el coche del
+# diorama (tema showroom): tap → navega a /dashboard-inicio/garaje.
+#
+# Geometría (fuente: solar-flow-card 2.2.x):
+#   - Escena showroom: SVG viewBox "140 30 1720 1312" (aspect-ratio 1720/1312)
+#   - Coche: rect [1330, 805, 380, 264] → x 69-91%, y 59-79% de la escena
+#   - Layout wide (>=880px): la escena es la columna izquierda minmax(380px, 38%)
+type: vertical-stack
+card_mod:
+  style: |
+    :host { position: relative; display: block; container-type: inline-size; }
+    #root { position: relative; container-type: inline-size; }
+    hui-card:nth-of-type(2) { position: static !important; overflow: visible !important; }
+cards:
+  # --- Tarjeta principal (config original intacta) ---
+  - type: custom:home-energy-hub
+    theme: diorama
+    language: es
+    wide: true
+    inverter_power_rating: 15
+    pv_capacity: 16.5
+    battery_capacity: 34
+    battery_min_soc: 10
+    inverter_details:
+      - sensor.deye_sun_15k_sg05lp3_eu_sm2_temperature
+      - sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_soh
+      - sensor.deye_sun_15k_sg05lp3_eu_sm2_device_state
+    entities:
+      battery_power: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_power
+      grid_import_energy: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_energy_import
+      load_power: sensor.deye_sun_15k_sg05lp3_eu_sm2_load_power
+      grid_power_l1: sensor.deye_sun_15k_sg05lp3_eu_sm2_external_ct1_power
+      grid_power: sensor.deye_sun_15k_sg05lp3_eu_sm2_external_power
+      solar_power: sensor.garaje_deye_sun_15k_sg05lp3_eu_sm2_microinverter_power
+      battery_current: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_current
+      solar_energy: sensor.garaje_deye_sun_15k_sg05lp3_eu_sm2_microinverter_energy_today
+      load_power_l1: sensor.deye_sun_15k_sg05lp3_eu_sm2_load_l1_power
+      battery_discharge_energy: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_battery_discharge
+      load_power_l3: sensor.deye_sun_15k_sg05lp3_eu_sm2_load_l3_power
+      load_power_l2: sensor.deye_sun_15k_sg05lp3_eu_sm2_load_l2_power
+      grid_voltage_l1: sensor.deye_sun_15k_sg05lp3_eu_sm2_grid_l1_voltage
+      grid_voltage_l2: sensor.deye_sun_15k_sg05lp3_eu_sm2_grid_l2_voltage
+      battery_voltage: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_voltage
+      inverter_power: sensor.deye_sun_15k_sg05lp3_eu_sm2_power
+      grid_power_l3: sensor.deye_sun_15k_sg05lp3_eu_sm2_external_ct3_power
+      grid_power_l2: sensor.deye_sun_15k_sg05lp3_eu_sm2_external_ct2_power
+      battery_soc: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery
+      grid_export_energy: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_energy_export
+      load_energy: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_load_consumption
+      grid_voltage_l3: sensor.deye_sun_15k_sg05lp3_eu_sm2_grid_l3_voltage
+      battery_charge_energy: sensor.deye_sun_15k_sg05lp3_eu_sm2_today_battery_charge
+      battery_temperature: sensor.deye_sun_15k_sg05lp3_eu_sm2_battery_temperature
+    ev:
+      power: sensor.garaje_de_ev_charger_cargador_ve_potencia
+      name: Cargador VE
+    consumers:
+      - name: Cargador VE
+        power: sensor.garaje_de_ev_charger_cargador_ve_potencia
+        energy: sensor.garaje_de_ev_charger_cargador_ve_energia_total
+    card_mod:
+      style: |
+        :host { position: relative; }
+        :host::after {
+          content: "";
+          position: absolute;
+          top: 10px;
+          right: 12px;
+          width: 110px;
+          height: 44px;
+          background-image: url("https://descargas.gerentaenergia.es/imagenes/Logos_Gerenta-05.jpg");
+          background-repeat: no-repeat;
+          background-position: right top;
+          background-size: contain;
+          z-index: 5;
+          pointer-events: none;
+        }
+  # --- Botón transparente sobre el coche → panel del cargador ---
+  # :host ocupa la caja de la escena (ancho de la columna + aspect-ratio).
+  # pointer-events: none en el host y auto en ha-card: solo la zona del coche
+  # intercepta el clic; el resto de la escena sigue siendo interactiva.
+  - type: button
+    entity: sensor.de_ev_charger_estado
+    name: Abrir panel del cargador
+    show_name: false
+    show_icon: false
+    icon: mdi:ev-station
+    tap_action:
+      action: navigate
+      navigation_path: /energy-hub/cargador
+    card_mod:
+      style: |
+        :host {
+          position: absolute;
+          top: 0;
+          left: 0;
+          display: block;
+          width: 100%;
+          height: auto !important;
+          aspect-ratio: 1720 / 1312;
+          pointer-events: none;
+          z-index: 9;
+        }
+        @container (min-width: 880px) {
+          :host { width: max(380px, 38%); }
+        }
+        ha-card {
+          position: absolute;
+          left: 64%;
+          top: 54%;
+          width: 32%;
+          height: 34%;
+          background: transparent;
+          border: 0;
+          box-shadow: none;
+          border-radius: 18px;
+          cursor: pointer;
+          pointer-events: auto;
+        }
+        ha-card:hover {
+          background: rgba(255, 255, 255, 0.1);
+          box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+        }

@@ -1,0 +1,256 @@
+# BACKUP — configuración de la `custom:charger-card` que estaba en la vista
+# Garaje del dashboard "Inicio" hasta el 2026-11-22.
+#
+# Reemplazada por lovelace/cargador-ve-card.yaml (diseño Mushroom).
+# Para restaurarla: pegar este bloque como tarjeta manual en la vista Garaje
+# y borrar la nueva.
+
+type: custom:charger-card
+brand: template
+entity: sensor.de_ev_charger_estado
+customCardTheme: theme_custom
+chargerImage: Generic
+compact_view: false
+show_name: true
+show_leds: false
+show_status: true
+show_collapsibles: true
+show_toolbar: true
+show_stats: true
+details:
+  name:
+    text: Cargador VE
+  location:
+    text: Garaje
+  status:
+    entity_id: sensor.de_ev_charger_estado
+  substatus:
+    entity_id: sensor.garaje_de_ev_charger_cargador_ve_horario
+    text: Horario
+  statetext:
+    sleep: Reposo
+    idle: Inactivo
+    plugged_in: Coche conectado
+    charging: Cargando
+    waiting: En espera
+    fault: Fallo
+    paused: Pausado
+    charged: Carga completada
+  currentlimits: [6, 8, 10, 13, 16, 20, 25, 32]
+  collapsiblebuttons:
+    group1:
+      text: Corriente
+      icon: mdi:current-ac
+    group2:
+      text: Información
+      icon: mdi:information-outline
+    group3:
+      text: Ajustes
+      icon: mdi:cog-outline
+  info_right:
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_potencia
+      text: Potencia
+      round: 1
+      unit: W
+      unit_show: true
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_temperatura
+      text: Temperatura
+      round: 0
+      unit: °C
+      unit_show: true
+  group1:
+    - entity_id: number.de_ev_charger_charge_current
+      text: Consigna corriente
+      type: dropdown
+      service: number.set_value
+      service_data:
+        entity_id: number.de_ev_charger_charge_current
+        value: "#SERVICEVAL#"
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_corriente_l1
+      text: Corriente L1
+      type: info
+      round: 1
+      unit: A
+      unit_show: true
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_corriente_l2
+      text: Corriente L2
+      type: info
+      round: 1
+      unit: A
+      unit_show: true
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_corriente_l3
+      text: Corriente L3
+      type: info
+      round: 1
+      unit: A
+      unit_show: true
+    - entity_id: number.de_ev_charger_maximum_current
+      text: Corriente máxima
+      type: info
+      round: 0
+      unit: A
+      unit_show: true
+  group2:
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_tension_l1
+      text: Tensión
+      round: 0
+      unit: V
+      unit_show: true
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_temperatura
+      text: Temperatura
+      round: 0
+      unit: °C
+      unit_show: true
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_energia_total
+      text: Energía total
+      round: 1
+      unit: kWh
+      unit_show: true
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_horario
+      text: Horario programado
+    - entity_id: sensor.garaje_de_ev_charger_cargador_ve_firmware
+      text: Firmware
+    - entity_id: sensor.de_ev_charger_estado
+      attribute: history
+      text: Última sesión
+  group3:
+    - entity_id: input_boolean.cargador_ve_horario_programado
+      text: Horario programado
+      type: service
+      service: input_boolean.toggle
+      service_data:
+        entity_id: input_boolean.cargador_ve_horario_programado
+    - entity_id: input_datetime.cargador_ve_inicio_carga_programada
+      text: Inicio carga
+      type: info
+      icon: mdi:clock-start
+    - entity_id: input_datetime.cargador_ve_fin_carga_programada
+      text: Fin carga
+      type: info
+      icon: mdi:clock-end
+    - entity_id: select.de_ev_charger_plug_in_action
+      text: Acción al enchufar
+    - entity_id: switch.de_ev_charger_nfc
+      text: NFC
+      type: service
+      service: switch.toggle
+      service_data:
+        entity_id: switch.de_ev_charger_nfc
+    - entity_id: switch.de_ev_charger_unearthed
+      text: Carga sin tierra
+      type: service
+      service: switch.toggle
+      service_data:
+        entity_id: switch.de_ev_charger_unearthed
+    - entity_id: button.de_ev_charger_refresh
+      text: Actualizar datos
+      type: service
+      service: button.press
+      service_data:
+        entity_id: button.de_ev_charger_refresh
+    - entity_id: button.de_ev_charger_reiniciar
+      text: Reiniciar cargador
+      type: service
+      service: button.press
+      service_data:
+        entity_id: button.de_ev_charger_reiniciar
+    - entity_id: button.de_ev_charger_reset
+      text: Restablecer cargador
+      type: service
+      service: button.press
+      service_data:
+        entity_id: button.de_ev_charger_reset
+  stats:
+    default:
+      - entity_id: number.de_ev_charger_charge_current
+        text: Consigna
+        round: 0
+        unit: A
+        unit_show: true
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_horario
+        text: Horario
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_energia_total
+        text: Total
+        round: 1
+        unit: kWh
+        unit_show: true
+    charging:
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_potencia
+        text: Potencia
+        round: 1
+        unit: W
+        unit_show: true
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_energia_sesion
+        text: Sesión
+        round: 2
+        unit: kWh
+        unit_show: true
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_tiempo_carga
+        text: Tiempo
+        round: 0
+        unit: min
+        unit_show: true
+    charged:
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_energia_sesion
+        text: Sesión
+        round: 2
+        unit: kWh
+        unit_show: true
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_tiempo_carga
+        text: Tiempo
+        round: 0
+        unit: min
+        unit_show: true
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_energia_total
+        text: Total
+        round: 1
+        unit: kWh
+        unit_show: true
+    paused:
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_energia_sesion
+        text: Sesión
+        round: 2
+        unit: kWh
+        unit_show: true
+      - entity_id: sensor.garaje_de_ev_charger_cargador_ve_tiempo_carga
+        text: Tiempo
+        round: 0
+        unit: min
+        unit_show: true
+      - entity_id: number.de_ev_charger_charge_current
+        text: Consigna
+        round: 0
+        unit: A
+        unit_show: true
+  toolbar_left:
+    default:
+      - service: button.press
+        service_data:
+          entity_id: button.de_ev_charger_charge
+        text: Cargar
+        icon: mdi:play
+      - service: button.press
+        service_data:
+          entity_id: button.de_ev_charger_stop
+        text: Parar
+        icon: mdi:stop
+    charging:
+      - service: button.press
+        service_data:
+          entity_id: button.de_ev_charger_stop
+        text: Parar
+        icon: mdi:stop
+    fault:
+      - service: button.press
+        service_data:
+          entity_id: button.de_ev_charger_reset
+        text: Reset
+        icon: mdi:restart-alert
+  toolbar_right:
+    default:
+      - service: button.press
+        service_data:
+          entity_id: button.de_ev_charger_refresh
+        text: Actualizar
+        icon: mdi:refresh
+customImage: https://cdn.shopify.com/s/files/1/0655/7925/3805/files/deWallbox22kW_6_32A3-PhasenEV-LadegeratmitApp_RFID_Typ-2Ladekabel.jpg?v=1783507569
