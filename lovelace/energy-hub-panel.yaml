@@ -122,3 +122,21 @@ cards:
           background: rgba(255, 255, 255, 0.1);
           box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
         }
+
+  # --- Historico de potencias (debajo del diorama) ---
+  - type: history-graph
+    title: Últimas 24 h
+    hours_to_show: 24
+    entities:
+      - entity: >-
+          sensor.deye_smart_energy_manager_potencia_fv
+        name: FV
+      - entity: >-
+          sensor.deye_smart_energy_manager_potencia_de_red
+        name: Red
+      - entity: >-
+          sensor.deye_smart_energy_manager_potencia_de_bateria
+        name: Batería
+      - entity: >-
+          sensor.garaje_de_ev_charger_cargador_ve_potencia
+        name: Cargador VE
