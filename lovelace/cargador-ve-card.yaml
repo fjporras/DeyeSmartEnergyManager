@@ -122,6 +122,57 @@ cards:
             display_mode: slider
             fill_container: true
 
+  # ─── Indicador de inyección (solo visible mientras carga) ────────
+  # Icono de rayo pulsante + barra de flujo animada proporcional a la
+  # potencia (sobre el máximo del equipo, 22 kW). La fuente se deduce
+  # del switch off_grid del Deye: isla = batería/FV, red = red (o "red
+  # forzada" si está activo el modo manual del chip).
+  - type: custom:mushroom-template-card
+    entity: sensor.garaje_de_ev_charger_cargador_ve_potencia
+    visibility:
+      - condition: state
+        entity: sensor.de_ev_charger_estado
+        state: charging
+    icon: mdi:car-electric
+    icon_color: green
+    primary: Inyectando al coche
+    secondary: >-
+      {{ (states('sensor.garaje_de_ev_charger_cargador_ve_potencia') | float(0) / 1000) | round(2) }} kW
+      · {{ states('number.de_ev_charger_charge_current') | int(0) }} A/fase
+      · desde {{ 'red forzada' if is_state('input_boolean.cargador_ve_forzar_carga_desde_red', 'on') else ('batería y FV' if is_state('switch.deye_sun_15k_sg05lp3_eu_sm2_off_grid', 'on') else 'red') }}
+    fill_container: true
+    card_mod:
+      style: |
+        ha-card {
+          border: 1px solid rgba(76, 175, 80, .4);
+          overflow: hidden;
+        }
+        mushroom-shape-icon {
+          animation: ev-bolt 1.1s ease-in-out infinite;
+        }
+        @keyframes ev-bolt {
+          0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(76,175,80,0)); }
+          50% { transform: scale(1.15); filter: drop-shadow(0 0 7px rgba(76,175,80,.9)); }
+        }
+        ha-card::after {
+          content: "";
+          display: block;
+          height: 5px;
+          margin: 0 16px 12px;
+          border-radius: 3px;
+          {% set pct = ((states('sensor.garaje_de_ev_charger_cargador_ve_potencia') | float(0) / 1000) / 22 * 100) | round(0) %}
+          background:
+            linear-gradient(90deg, rgba(255,255,255,.55) 0%, rgba(76,175,80,0) 40%),
+            linear-gradient(90deg, rgba(76,175,80,.95) 0%, rgba(76,175,80,.95) {{ pct }}%, rgba(76,175,80,.15) {{ pct }}%);
+          background-size: 45% 100%, 100% 100%;
+          background-repeat: no-repeat;
+          animation: ev-flow 1.6s linear infinite;
+        }
+        @keyframes ev-flow {
+          0% { background-position: -50% 0, 0 0; }
+          100% { background-position: 160% 0, 0 0; }
+        }
+
   # ─── Acciones principales ────────────────────────────────────────
   - type: horizontal-stack
     cards:

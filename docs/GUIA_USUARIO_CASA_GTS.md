@@ -7,7 +7,7 @@ qué puedes tocar (y qué no) en la app de Home Assistant.
 
 ## ¿Qué hace el sistema por ti?
 
-Tu casa tiene paneles solares, una batería y un inversor Deye. El
+Tu casa tiene paneles solares, una batería Seplos y un inversor Deye. El
 sistema decide solo, cada hora, qué le conviene a tu factura:
 
 - **Horas baratas** → la casa usa la red (y si hace falta, la batería
@@ -29,7 +29,7 @@ En la tarjeta **Cargador** tienes los mandos del cargador del garaje:
   hay hasta 3 horarios (con su botón de activar). Ejemplo típico:
   21:00–02:15. Activa los que uses; el cargador sigue el que toque.
 - **Corriente automática** (sección *Ajustes*): si está activada, el
-  sistema ajusta solo la velocidad de carga para no pasarse del límite
+  sistema ajusta solo la velocidad de carga para no pasarse del límite de potencia contratada
   de tu casa (y en modo isla, para no vaciar la batería). Recomendado
   dejarla activada.
 - **Botón «VE: Red / Batería»**: fuerza que el coche cargue desde la
@@ -43,7 +43,7 @@ En la tarjeta **Cargador** tienes los mandos del cargador del garaje:
 - Si la batería baja a su reserva mientras el coche carga, el sistema
   **devuelve la casa a la red automáticamente** y ahí se queda hasta
   que el coche termine. Sin sobresaltos.
-- Si la batería llega a su mínimo de seguridad con la casa en modo
+- Si la batería llega a su mínimo de seguridad del 40 % de carga, con la casa en modo
   isla, la carga del coche **se para sola** para dejar reserva a la
   vivienda. Para reanudarla, pulsa inicio en la tarjeta o desconecta
   y vuelve a conectar el cable.
@@ -78,7 +78,7 @@ En la tarjeta **Cargador** tienes los mandos del cargador del garaje:
 
 ## Resumen en una frase
 
-*Enchufa el coche, deja los periodos activados y el «corriente
-automática» encendida: el sistema elige siempre la energía más barata
+*Enchufa el coche, deja los periodos activados y el modo «corriente
+automática» encendido: el sistema elige siempre la energía más barata
 disponible — primero el sol, luego la batería, y la red solo cuando
 toca.*
