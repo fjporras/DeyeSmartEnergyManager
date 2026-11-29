@@ -28,6 +28,10 @@ En la tarjeta **Cargador** tienes los mandos del cargador del garaje:
 - **Periodos de carga:** en la sección *Programación* de la tarjeta
   hay hasta 3 horarios (con su botón de activar). Ejemplo típico:
   21:00–02:15. Activa los que uses; el cargador sigue el que toque.
+  Al llegar la hora de fin, la carga **se detiene sola** y retoma
+  cuando empiece el siguiente periodo. Ojo: con periodos activos, una
+  carga arrancada manualmente fuera de horario también se para — si
+  quieres cargar libremente, desactiva los periodos.
 - **Corriente automática** (sección *Ajustes*): si está activada, el
   sistema ajusta solo la velocidad de carga para no pasarse del límite de potencia contratada
   de tu casa (y en modo isla, para no vaciar la batería). Recomendado

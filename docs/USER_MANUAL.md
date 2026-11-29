@@ -361,9 +361,22 @@ periodos de la tarjeta (P1 = `horario_programado`, P2/P3 =
 una carga en el borde `ss` de una ventana armada — si el coche se
 enchufa *dentro* de la ventana, `m=1` no lo inicia (lo intenta en
 ciclos de ~20 s y aborta). Incidente real 28-11: enchufado a las 23 h
-no cargó hasta un Start manual a las 03:09. Al cruzar el fin de
-ventana, el barrido de cada minuto escribe `m=1` con la siguiente —
-pendiente de verificar que el cargador detiene entonces la carga.
+no cargó hasta un Start manual a las 03:09.
+
+**Fin de ventana → Stop explícito:** al cruzar el fin, el barrido arma
+`m=1` con la siguiente ventana **y**, si el cargador está en
+`charging`, pulsa `button.de_ev_charger_stop` una vez. La prueba del
+29-11 confirmó que `m=1` armado **no** interrumpe una sesión `m=0` en
+curso — la ventana programada solo gobierna arranques, nunca corta —
+así que la parada requiere el comando Stop. Consecuencia: una carga
+iniciada manualmente *fuera* de ventana con periodos activos también
+se detiene en el siguiente barrido (los periodos gobiernan la carga;
+para carga libre, desactivar los periodos).
+
+**Nota operativa:** cada escritura del DP151 corta la potencia ~0,3 s
+(blip `charging→idle→charging`). El barrido solo escribe cuando el
+valor cambia, pero conviene no tocar los toggles de la tarjeta en mitad
+de una sesión — cada cambio reescribe el DP.
 
 **Cuándo se reevalúa:** al cambiar cualquier helper, cada minuto
 (cubre las fronteras con ≤60 s), a medianoche y al arrancar HA. **No**
