@@ -49,6 +49,9 @@ from .const import (
     DEFAULT_DEGRADATION_EUR_KWH,
     DEFAULT_DISCHARGE_EFFICIENCY,
     DEFAULT_EXPORT_PRICE_EUR_KWH,
+    DEFAULT_EV_CURRENT_ENTITY,
+    DEFAULT_EV_POWER_ENTITY,
+    DEFAULT_EV_STATE_ENTITY,
     DEFAULT_EV_VOLTAGE,
     DEFAULT_HORIZON_HOURS,
     DEFAULT_LOAD_PROFILE_QUANTILE,
@@ -102,6 +105,15 @@ _REQUIRED = (
 _STALE_EXEMPT = frozenset({CONF_PRICE_IMPORT_ENTITY})
 
 _UNAVAIL = ("unavailable", "unknown", "none", "")
+
+# Optional entity selectors added after the initial config flow. Entries
+# created before they existed never persisted them to options, so _conf
+# falls back to these defaults (same entities the options form suggests).
+_CONF_DEFAULTS: dict[str, str] = {
+    CONF_EV_STATE_ENTITY: DEFAULT_EV_STATE_ENTITY,
+    CONF_EV_CURRENT_ENTITY: DEFAULT_EV_CURRENT_ENTITY,
+    CONF_EV_POWER_ENTITY: DEFAULT_EV_POWER_ENTITY,
+}
 
 
 class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
@@ -173,8 +185,12 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
     # -- helpers ------------------------------------------------------------
 
     def _conf(self, key: str) -> str | None:
-        """Config value: options take precedence over initial data."""
-        return self._entry.options.get(key) or self._entry.data.get(key)
+        """Config value: options > initial data > built-in default."""
+        return (
+            self._entry.options.get(key)
+            or self._entry.data.get(key)
+            or _CONF_DEFAULTS.get(key)
+        )
 
     def _power_w(self, entity_id: str | None, missing: list[str]) -> float | None:
         """Read a power sensor and normalize to W."""
@@ -645,17 +661,6 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
             ),
             missing_entities=tuple(missing),
             stale_entities=tuple(stale),
-        )
-        _LOGGER.warning(
-            "DSEM EV debug: conf_state=%r conf_current=%r conf_power=%r "
-            "opt_keys=%s data_keys=%s ev_state=%r ev_power_w=%r",
-            self._conf(CONF_EV_STATE_ENTITY),
-            self._conf(CONF_EV_CURRENT_ENTITY),
-            self._conf(CONF_EV_POWER_ENTITY),
-            sorted(self._entry.options),
-            sorted(self._entry.data),
-            snapshot.ev_state,
-            snapshot.ev_power_w,
         )
         if missing:
             _LOGGER.debug("DSEM snapshot incomplete, missing: %s", missing)
