@@ -646,6 +646,17 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
             missing_entities=tuple(missing),
             stale_entities=tuple(stale),
         )
+        _LOGGER.warning(
+            "DSEM EV debug: conf_state=%r conf_current=%r conf_power=%r "
+            "opt_keys=%s data_keys=%s ev_state=%r ev_power_w=%r",
+            self._conf(CONF_EV_STATE_ENTITY),
+            self._conf(CONF_EV_CURRENT_ENTITY),
+            self._conf(CONF_EV_POWER_ENTITY),
+            sorted(self._entry.options),
+            sorted(self._entry.data),
+            snapshot.ev_state,
+            snapshot.ev_power_w,
+        )
         if missing:
             _LOGGER.debug("DSEM snapshot incomplete, missing: %s", missing)
         self.plan = await self._async_build_plan(snapshot)
