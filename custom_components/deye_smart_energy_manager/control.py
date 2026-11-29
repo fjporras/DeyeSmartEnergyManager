@@ -496,23 +496,36 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     soc = snapshot.battery_soc_pct
     low_soc = soc is not None and soc <= OFFGRID_MIN_SOC_PCT
 
-    # EV-session floor latch: while the EV charges in island the battery
-    # drains to the plan's reserve floor and the slot-0 action then flips
-    # discharge <-> charge_grid on ~10-min cycles — each ON phase loses a
-    # few SOC points to the car and each OFF phase buys them back from
-    # the grid (observed live 2026-11-28: 7 cycles, ~14 relay writes in
-    # one night). Once the SOC reaches ``reserve_soc_pct`` during a
-    # charging session, force OFF for the rest of that session so the
-    # car is paid by the grid; the latch releases when the EV stops.
+    # EV-session latch: while the EV charges in island the battery
+    # drains until the plan flips out of discharge — and used to flip
+    # straight back ~10 min later, cycling the relay all night while
+    # the grid bought back the energy just drained to the car (seen
+    # live 2026-11-28/29). The latch arms when the plan leaves island
+    # during a charging session (or on the hard ``reserve_soc_pct``
+    # floor, whichever comes first) and forces OFF until the SOC
+    # recovers to the inverter's own "Battery Restart SOC" — the car
+    # is then paid by the grid. If that number entity is missing the
+    # latch releases when the session ends instead.
     ev_floor = float(
         entry.options.get(CONF_RESERVE_SOC_PCT, DEFAULT_RESERVE_SOC_PCT)
     )
     ev_charging = (snapshot.ev_state or "").lower() == "charging"
-    ev_latch = getattr(coordinator, "_offgrid_ev_floor_latch", False)
-    if not ev_charging:
-        ev_latch = False
-    elif soc is not None and soc <= ev_floor:
-        ev_latch = True
+    restart = hass.states.get(f"number.{prefix}_battery_restart_soc")
+    try:
+        release_soc = float(restart.state)
+    except (AttributeError, TypeError, ValueError):
+        release_soc = None
+    armed = ev_charging and (
+        (soc is not None and soc <= ev_floor)
+        or (state.state == "on" and not want_on)
+    )
+    if release_soc is not None:
+        released = soc is not None and soc >= release_soc
+    else:
+        released = not ev_charging
+    ev_latch = (
+        getattr(coordinator, "_offgrid_ev_floor_latch", False) or armed
+    ) and not released
     coordinator._offgrid_ev_floor_latch = ev_latch
     if ev_latch:
         want_on = False

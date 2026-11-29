@@ -17,6 +17,7 @@ P = control.OFFGRID_WRITE_PERSIST_EVALS
 PREFIX = "deye_sun"
 SWITCH = f"switch.{PREFIX}_off_grid"
 VOLTAGE = f"sensor.{PREFIX}_grid_l1_voltage"
+RESTART = f"number.{PREFIX}_battery_restart_soc"
 
 
 class _State:
@@ -85,8 +86,17 @@ def _run(hass, entry, coord, snapshot):
     )
 
 
-def _env(switch="off", action="discharge", voltage="230", soc=50.0):
-    hass = _Hass({SWITCH: switch, VOLTAGE: voltage})
+def _env(
+    switch="off",
+    action="discharge",
+    voltage="230",
+    soc=50.0,
+    restart=None,
+):
+    states = {SWITCH: switch, VOLTAGE: voltage}
+    if restart is not None:
+        states[RESTART] = restart
+    hass = _Hass(states)
     return hass, _Entry(), _Coordinator(action), _snap(soc)
 
 
@@ -191,8 +201,8 @@ def test_state_match_resets_pending():
 
 
 def test_ev_floor_latch_holds_off_until_session_ends():
-    # Islanded + EV charging, SOC reaches the reserve floor: the OFF
-    # bypasses persistence like the low-SOC protection write.
+    # No restart-SOC entity: the latch falls back to releasing when
+    # the charging session ends.
     hass, entry, coord, snap = _env(
         switch="on", action="discharge", soc=40.0
     )
@@ -215,9 +225,56 @@ def test_ev_floor_latch_holds_off_until_session_ends():
     assert hass.states.map[SWITCH] == "on"
 
 
+def test_ev_latch_arms_on_plan_flip_and_releases_at_restart_soc():
+    # Islanded + EV charging at 40 %, above the 35 % reserve floor:
+    # the plan flipping out of discharge arms the latch even though
+    # the hard floor was never reached.
+    hass, entry, coord, snap = _env(
+        switch="on", action="discharge", soc=40.0, restart="50"
+    )
+    entry.options[CONF_RESERVE_SOC_PCT] = 35.0
+    snap = _snap(soc=40.0, ev_state="charging")
+    assert _run(hass, entry, coord, snap) == "og_ok:on"
+    # Plan flips to a charge slot while on island: bypass write + arm.
+    coord.plan = SimpleNamespace(
+        current_slot=SimpleNamespace(action="charge_grid")
+    )
+    assert _run(hass, entry, coord, snap) == "og_written:off"
+    assert hass.states.map[SWITCH] == "off"
+    # The plan flips back while SOC stays below restart SOC: latched.
+    coord.plan = SimpleNamespace(
+        current_slot=SimpleNamespace(action="discharge")
+    )
+    snap = _snap(soc=44.0, ev_state="charging")
+    for _ in range(2 * P):
+        assert _run(hass, entry, coord, snap) == "og_ev_floor_hold"
+    assert hass.states.map[SWITCH] == "off"
+    # SOC recovers to the inverter's restart SOC: the latch clears
+    # even though the session is still running.
+    coord._offgrid_last_write = None
+    snap = _snap(soc=50.0, ev_state="charging")
+    for _ in range(P - 1):
+        assert _run(hass, entry, coord, snap).startswith("og_pending:on")
+    assert _run(hass, entry, coord, snap) == "og_written:on"
+    assert hass.states.map[SWITCH] == "on"
+
+
+def test_ev_latch_does_not_arm_above_restart_soc():
+    # Plan flips out of discharge during a charge while the SOC is
+    # already at/above restart SOC: released wins, normal hysteresis.
+    hass, entry, coord, snap = _env(
+        switch="on", action="charge_grid", soc=52.0, restart="50"
+    )
+    entry.options[CONF_RESERVE_SOC_PCT] = 35.0
+    snap = _snap(soc=52.0, ev_state="charging")
+    for n in range(1, P):
+        assert _run(hass, entry, coord, snap) == f"og_pending:off:{n}"
+    assert _run(hass, entry, coord, snap) == "og_written:off"
+
+
 def test_ev_latch_blocks_island_when_already_below_floor():
     hass, entry, coord, snap = _env(
-        switch="off", action="discharge", soc=30.0
+        switch="off", action="discharge", soc=30.0, restart="50"
     )
     entry.options[CONF_RESERVE_SOC_PCT] = 40.0
     snap = _snap(soc=30.0, ev_state="charging")

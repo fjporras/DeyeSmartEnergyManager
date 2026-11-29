@@ -142,11 +142,14 @@ del Deye, con `off_grid` ON la batería alimenta **todo**, VE incluido
 mantiene `off_grid` OFF (`hold_for_expensive`) para que el VE lo pague
 la red, y reserva la batería para las horas caras.
 
-Si la carga VE drena la batería hasta el suelo de reserva
-(`reserve_soc_pct`) estando en isla, la guardia `off_grid` pasa a OFF
-y **se mantiene OFF hasta que termina la sesión** — sin ese latch, el
-plan alternaba isla/red cada ~10 min re-cargando desde red lo que la
-batería acababa de gastar en el coche (incidente 28-11).
+Si durante una carga VE el plan sale de isla — o el SOC llega al
+suelo de reserva (`reserve_soc_pct`), lo que ocurra primero — la
+guardia `off_grid` pasa a OFF y **se mantiene OFF hasta que el SOC
+se recupere al "Battery Restart SOC" del inversor**
+(`number.*_battery_restart_soc`, 50 % aquí; si la entidad falta,
+hasta el fin de la sesión). Sin ese latch, el plan alternaba
+isla/red cada ~10 min re-cargando desde red lo que la batería
+acababa de gastar en el coche (incidentes 28/29-11).
 
 ---
 
@@ -178,10 +181,12 @@ SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
   plan parpadeando en el borde de la reserva cargue/descargue la
   batería en círculo. La excepción: con SOC en el suelo físico el OFF
   de protección se escribe al momento.
-- **`off_grid` y el VE:** si durante una carga VE el SOC llega a
-  `reserve_soc_pct`, `off_grid` queda OFF enganchado hasta que el
-  cargador deja de reportar `charging` — el coche pasa a la red y no
-  vuelve a isla aunque el SOC se recupere a mitad de sesión.
+- **`off_grid` y el VE:** si durante una carga VE el plan sale de
+  isla o el SOC llega a `reserve_soc_pct`, `off_grid` queda OFF
+  enganchado hasta que el SOC vuelva al "Battery Restart SOC" del
+  inversor (o hasta el fin de la sesión, si esa entidad falta) — el
+  coche pasa a la red y no vuelve a isla aunque el SOC se recupere
+  un poco a mitad de sesión.
 - **Automatización PVPC legada:** la que cargaba en horas baratas se
   desactiva sola mientras haya un modo ejecutor y se restaura al volver
   a `shadow`/`manual`/`safe` o al quitar `enable_control`.
@@ -218,8 +223,8 @@ SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
 - En el meta del plan, `offgrid` muestra el estado de la guardia:
   `og_ok:on|off` (estado = demanda), `og_pending:on|off:N` (demanda
   pendiente, N evaluaciones de 8), `og_written` / `og_rate_limited` /
-  `og_low_soc` / `og_ev_floor_hold` (latch VE: OFF retenido hasta el
-  fin de la sesión)…
+  `og_low_soc` / `og_ev_floor_hold` (latch VE: OFF retenido hasta que
+  el SOC alcance el "Battery Restart SOC" del inversor)…
 - Servicio `deye_smart_energy_manager.reoptimize` — fuerza un
   recálculo inmediato del plan (útil tras enchufar el VE, cambiar el
   límite de carga o corregir una previsión).
