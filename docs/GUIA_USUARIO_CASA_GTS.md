@@ -44,10 +44,10 @@ En la tarjeta **Cargador** tienes los mandos del cargador del garaje:
 
 - En las horas caras, el coche puede cargar **desde la batería de la
   casa** si tiene margen — es gratis para ti.
-- Si la batería baja a su reserva mientras el coche carga, el sistema
-  **devuelve la casa a la red automáticamente** y ahí se queda hasta
-  que la batería vuelva a recuperarse (50 %). Sin sobresaltos ni
-  idas y vueltas.
+- Si la batería baja a su reserva — con el coche cargando o sin él —
+  el sistema **devuelve la casa a la red automáticamente** y ahí se
+  queda hasta que la batería vuelva a recuperarse (50 %). Sin
+  sobresaltos ni idas y vueltas.
 - Si la batería llega a su mínimo de seguridad del 40 % de carga, con la casa en modo
   isla, la carga del coche **se para sola** para dejar reserva a la
   vivienda. Para reanudarla, pulsa inicio en la tarjeta o desconecta

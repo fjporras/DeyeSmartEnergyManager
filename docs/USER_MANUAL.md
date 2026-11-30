@@ -142,14 +142,16 @@ del Deye, con `off_grid` ON la batería alimenta **todo**, VE incluido
 mantiene `off_grid` OFF (`hold_for_expensive`) para que el VE lo pague
 la red, y reserva la batería para las horas caras.
 
-Si durante una carga VE el plan sale de isla — o el SOC llega al
-suelo de reserva (`reserve_soc_pct`), lo que ocurra primero — la
+Si el plan sale de isla con el SOC por debajo del umbral — durante
+una carga VE, o por drenaje nocturno normal — o el SOC llega al
+suelo de reserva (`reserve_soc_pct`), lo que ocurra primero, la
 guardia `off_grid` pasa a OFF y **se mantiene OFF hasta que el SOC
 se recupere al "Battery Restart SOC" del inversor**
-(`number.*_battery_restart_soc`, 50 % aquí; si la entidad falta,
-hasta el fin de la sesión). Sin ese latch, el plan alternaba
-isla/red cada ~10 min re-cargando desde red lo que la batería
-acababa de gastar en el coche (incidentes 28/29-11).
+(`number.*_battery_restart_soc`, 50 % aquí; si la entidad falta se
+usa 50 % por defecto). Sin ese latch, el plan alternaba isla/red
+cada ~10–25 min re-cargando desde red lo que la batería acababa de
+gastar — con el VE enchufado, o incluso sin él (incidentes
+28/29-11, ~20 ciclos en una noche).
 
 ---
 
@@ -223,7 +225,7 @@ SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
 - En el meta del plan, `offgrid` muestra el estado de la guardia:
   `og_ok:on|off` (estado = demanda), `og_pending:on|off:N` (demanda
   pendiente, N evaluaciones de 8), `og_written` / `og_rate_limited` /
-  `og_low_soc` / `og_ev_floor_hold` (latch VE: OFF retenido hasta que
+  `og_low_soc` / `og_soc_hold` (latch SOC: OFF retenido hasta que
   el SOC alcance el "Battery Restart SOC" del inversor)…
 - Servicio `deye_smart_energy_manager.reoptimize` — fuerza un
   recálculo inmediato del plan (útil tras enchufar el VE, cambiar el

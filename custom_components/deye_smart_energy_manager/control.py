@@ -496,38 +496,33 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     soc = snapshot.battery_soc_pct
     low_soc = soc is not None and soc <= OFFGRID_MIN_SOC_PCT
 
-    # EV-session latch: while the EV charges in island the battery
-    # drains until the plan flips out of discharge — and used to flip
-    # straight back ~10 min later, cycling the relay all night while
-    # the grid bought back the energy just drained to the car (seen
-    # live 2026-11-28/29). The latch arms when the plan leaves island
-    # during a charging session (or on the hard ``reserve_soc_pct``
-    # floor, whichever comes first) and forces OFF until the SOC
-    # recovers to the inverter's own "Battery Restart SOC" — the car
-    # is then paid by the grid. If that number entity is missing the
-    # latch releases when the session ends instead.
-    ev_floor = float(
+    # Island-exit latch: whenever the plan leaves island below the
+    # restart SOC the battery used to recover a point or two and the
+    # plan flipped straight back ~10 min later, cycling the relay all
+    # night (~20 cycles seen live 2026-11-28/29, with and without an
+    # EV session). The latch arms on any exit below the threshold —
+    # on the hard ``reserve_soc_pct`` floor or on a plan flip out of
+    # discharge while islanded — and forces OFF until the SOC
+    # recovers to the inverter's own "Battery Restart SOC" (default
+    # 50 % when that number entity is missing). Above the release
+    # SOC the release check wins, so plan exits at high SOC are free.
+    floor_soc = float(
         entry.options.get(CONF_RESERVE_SOC_PCT, DEFAULT_RESERVE_SOC_PCT)
     )
-    ev_charging = (snapshot.ev_state or "").lower() == "charging"
     restart = hass.states.get(f"number.{prefix}_battery_restart_soc")
     try:
         release_soc = float(restart.state)
     except (AttributeError, TypeError, ValueError):
-        release_soc = None
-    armed = ev_charging and (
-        (soc is not None and soc <= ev_floor)
-        or (state.state == "on" and not want_on)
+        release_soc = 50.0
+    armed = soc is not None and (
+        soc <= floor_soc or (state.state == "on" and not want_on)
     )
-    if release_soc is not None:
-        released = soc is not None and soc >= release_soc
-    else:
-        released = not ev_charging
-    ev_latch = (
-        getattr(coordinator, "_offgrid_ev_floor_latch", False) or armed
+    released = soc is None or soc >= release_soc
+    soc_latch = (
+        getattr(coordinator, "_offgrid_soc_latch", False) or armed
     ) and not released
-    coordinator._offgrid_ev_floor_latch = ev_latch
-    if ev_latch:
+    coordinator._offgrid_soc_latch = soc_latch
+    if soc_latch:
         want_on = False
 
     if want_on:
@@ -555,7 +550,9 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
         else:
             store.pop(marker, None)
         coordinator._offgrid_failures = 0
-        return "og_ev_floor_hold" if ev_latch else f"og_ok:{want}"
+        if low_soc:
+            return "og_low_soc"
+        return "og_soc_hold" if soc_latch else f"og_ok:{want}"
 
     # Persistence hysteresis: the slot-0 action can flap around the
     # SOC reserve boundary (discharge <-> charge_grid/import), which
@@ -565,10 +562,10 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     # OFFGRID_WRITE_PERSIST_EVALS consecutive evaluations. Bypassed
     # (together with the write rate limit) when the switch is ON and
     # the SOC already sits at the physical floor — that OFF is a
-    # battery-protection write and cannot wait. The EV-floor latch
+    # battery-protection write and cannot wait. The SOC latch
     # bypasses it for the same reason: the OFF must land before the
-    # car drains the reserve further.
-    if state.state == "on" and not want_on and (low_soc or ev_latch):
+    # battery drains the reserve further.
+    if state.state == "on" and not want_on and (low_soc or soc_latch):
         coordinator._offgrid_pending_want = None
         coordinator._offgrid_pending_count = 0
     else:
