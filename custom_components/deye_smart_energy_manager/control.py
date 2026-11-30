@@ -43,6 +43,7 @@ from .const import (
     CONF_ENABLE_CONTROL,
     CONF_GRID_CHARGE_SWITCH_ENTITY,
     CONF_PVPC_AUTOMATION_ENTITY,
+    CONF_GRID_FAULT_ENTITY,
     CONF_RESERVE_SOC_PCT,
     CONTROL_MODES,
     DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
@@ -457,7 +458,7 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     if not active:
         coordinator._offgrid_pending_want = None
         coordinator._offgrid_pending_count = 0
-        coordinator._offgrid_ev_floor_latch = False
+        coordinator._offgrid_soc_latch = False
         # Restore a DSEM-owned ON state when control is no longer active.
         if entity_id and store.pop(marker, False):
             state = hass.states.get(entity_id)
@@ -525,6 +526,27 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     if soc_latch:
         want_on = False
 
+    # Grid-quality fault override: while the neutral-incident sensor
+    # is ON the utility neutral is degrading — the star point drifts
+    # and unbalances the phase voltages (seen live 30-11: L2 climbed
+    # to 245 V while the EVSE earth monitor dropped the CP pilot
+    # mid-session). Islanding disconnects the house from the faulty
+    # neutral and the inverter generates its own, so loads and the
+    # EVSE stay safe. The override beats the SOC latch (load safety
+    # over battery economics) but keeps the hard SOC floor and the
+    # outage gates below.
+    grid_fault = False
+    conf = getattr(coordinator, "_conf", None)
+    fault_entity = (
+        conf(CONF_GRID_FAULT_ENTITY) if callable(conf)
+        else entry.options.get(CONF_GRID_FAULT_ENTITY)
+    )
+    if fault_entity:
+        fs = hass.states.get(fault_entity)
+        grid_fault = fs is not None and fs.state == "on"
+    if grid_fault:
+        want_on = True
+
     if want_on:
         # Do not fight the outage automation: if the grid voltage is
         # genuinely absent the island logic owns this switch. NOTE the
@@ -552,7 +574,9 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
         coordinator._offgrid_failures = 0
         if low_soc:
             return "og_low_soc"
-        return "og_soc_hold" if soc_latch else f"og_ok:{want}"
+        if soc_latch:
+            return "og_soc_hold"
+        return "og_grid_fault_hold" if grid_fault else f"og_ok:{want}"
 
     # Persistence hysteresis: the slot-0 action can flap around the
     # SOC reserve boundary (discharge <-> charge_grid/import), which
@@ -564,8 +588,15 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     # the SOC already sits at the physical floor — that OFF is a
     # battery-protection write and cannot wait. The SOC latch
     # bypasses it for the same reason: the OFF must land before the
-    # battery drains the reserve further.
-    if state.state == "on" and not want_on and (low_soc or soc_latch):
+    # battery drains the reserve further. A grid-quality fault
+    # bypasses it for ON writes too: islanding off a degraded
+    # neutral is equally protective.
+    bypass = (
+        state.state == "on" and not want_on and (low_soc or soc_latch)
+    ) or (
+        state.state == "off" and want_on and grid_fault
+    )
+    if bypass:
         coordinator._offgrid_pending_want = None
         coordinator._offgrid_pending_count = 0
     else:

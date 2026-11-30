@@ -153,6 +153,17 @@ cada ~10–25 min re-cargando desde red lo que la batería acababa de
 gastar — con el VE enchufado, o incluso sin él (incidentes
 28/29-11, ~20 ciclos en una noche).
 
+**Override de calidad de red** (`grid_fault_entity`, por defecto
+`binary_sensor.incidencia_neutro`): mientras ese sensor esté ON la
+guardia **fuerza isla con bypass inmediato** — un neutro degradado
+desplaza la estrella y descompensa las tensiones fase-neutro (visto
+en vivo 30-11: L2 subió a 245 V y el cargador VE cortó el CP por
+protección de tierra). En isla el inversor genera neutro propio y
+la instalación queda aislada del fallo. El override gana al latch
+de SOC pero respeta el suelo duro `low_soc` y la guarda de corte
+general (`og_grid_down`). Al apagarse el sensor vuelve la lógica
+del plan.
+
 ---
 
 ## 4. Qué escribe realmente el ejecutor
@@ -226,7 +237,8 @@ SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
   `og_ok:on|off` (estado = demanda), `og_pending:on|off:N` (demanda
   pendiente, N evaluaciones de 8), `og_written` / `og_rate_limited` /
   `og_low_soc` / `og_soc_hold` (latch SOC: OFF retenido hasta que
-  el SOC alcance el "Battery Restart SOC" del inversor)…
+  el SOC alcance el "Battery Restart SOC" del inversor) /
+  `og_grid_fault_hold` (isla forzada por incidencia de neutro)…
 - Servicio `deye_smart_energy_manager.reoptimize` — fuerza un
   recálculo inmediato del plan (útil tras enchufar el VE, cambiar el
   límite de carga o corregir una previsión).

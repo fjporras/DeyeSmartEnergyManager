@@ -10,3 +10,4 @@ dist/
 *.egg-info/
 nul
 analysis_data/
+custom_components/SolarPredict/

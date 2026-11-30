@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from dsem import control
 from dsem.const import (
     CONF_ENABLE_CONTROL,
+    CONF_GRID_FAULT_ENTITY,
     CONF_RESERVE_SOC_PCT,
     DOMAIN,
 )
@@ -64,12 +65,16 @@ class _Entry:
 class _Coordinator:
     def __init__(self, action, mode="auto"):
         self.mode = mode
+        self.conf = {}
         self.plan = SimpleNamespace(
             current_slot=SimpleNamespace(action=action)
         )
 
     def _entity_prefix(self):
         return PREFIX
+
+    def _conf(self, key):
+        return self.conf.get(key)
 
 
 def _snap(soc=50.0, ev_state=None):
@@ -316,3 +321,60 @@ def test_soc_latch_blocks_island_when_already_below_floor():
     for _ in range(2 * P):
         assert _run(hass, entry, coord, snap) == "og_soc_hold"
     assert hass.services.calls == []
+
+
+def test_grid_fault_forces_island_bypassing_hysteresis():
+    # Neutral incident while on grid and the plan importing: the
+    # fault override writes ON immediately, no 8-eval persistence.
+    hass, entry, coord, snap = _env(
+        switch="off", action="charge_grid", soc=60.0
+    )
+    fault = "binary_sensor.test_neutral_fault"
+    coord.conf = {CONF_GRID_FAULT_ENTITY: fault}
+    hass.states.map[fault] = "on"
+    assert _run(hass, entry, coord, snap) == "og_written:on"
+    assert hass.states.map[SWITCH] == "on"
+    # While the fault persists and the switch is on: held status.
+    assert _run(hass, entry, coord, snap) == "og_grid_fault_hold"
+    # Fault clears: normal plan hysteresis resumes the exit path.
+    hass.states.map[fault] = "off"
+    coord._offgrid_last_write = None
+    for _ in range(P - 1):
+        assert _run(hass, entry, coord, snap).startswith("og_pending:off")
+    assert _run(hass, entry, coord, snap) == "og_written:off"
+
+
+def test_grid_fault_overrides_soc_latch():
+    # SOC latch armed below restart SOC, then a neutral fault: the
+    # island override wins — load safety beats battery economics.
+    hass, entry, coord, snap = _env(
+        switch="on", action="discharge", soc=41.0, restart="50"
+    )
+    coord.plan = SimpleNamespace(
+        current_slot=SimpleNamespace(action="charge_grid")
+    )
+    assert _run(hass, entry, coord, snap) == "og_written:off"
+    coord.plan = SimpleNamespace(
+        current_slot=SimpleNamespace(action="discharge")
+    )
+    assert _run(hass, entry, coord, snap) == "og_soc_hold"
+    # Fault appears: forced back to island despite the latch.
+    fault = "binary_sensor.test_neutral_fault"
+    coord.conf = {CONF_GRID_FAULT_ENTITY: fault}
+    hass.states.map[fault] = "on"
+    coord._offgrid_last_write = None
+    assert _run(hass, entry, coord, snap) == "og_written:on"
+    assert hass.states.map[SWITCH] == "on"
+
+
+def test_grid_fault_blocked_by_hard_soc_floor():
+    # Even under a neutral fault, never force island at the hard
+    # SOC minimum — battery protection outranks the override.
+    hass, entry, coord, snap = _env(
+        switch="off", action="discharge", soc=10.0
+    )
+    fault = "binary_sensor.test_neutral_fault"
+    coord.conf = {CONF_GRID_FAULT_ENTITY: fault}
+    hass.states.map[fault] = "on"
+    assert _run(hass, entry, coord, snap) == "og_low_soc"
+    assert hass.states.map[SWITCH] == "off"

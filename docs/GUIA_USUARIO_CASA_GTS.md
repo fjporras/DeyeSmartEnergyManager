@@ -48,6 +48,11 @@ En la tarjeta **Cargador** tienes los mandos del cargador del garaje:
   el sistema **devuelve la casa a la red automáticamente** y ahí se
   queda hasta que la batería vuelva a recuperarse (50 %). Sin
   sobresaltos ni idas y vueltas.
+- Si la red eléctrica tiene una **avería de neutro** (las fases se
+  descompensan de tensión), la casa **se desconecta de la red sola**
+  y funciona con la batería hasta que se normalice — protege los
+  electrodomésticos y el cargador, que cortaría la carga por
+  seguridad. Recibes un aviso al móvil al empezar y al terminar.
 - Si la batería llega a su mínimo de seguridad del 40 % de carga, con la casa en modo
   isla, la carga del coche **se para sola** para dejar reserva a la
   vivienda. Para reanudarla, pulsa inicio en la tarjeta o desconecta

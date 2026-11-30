@@ -146,6 +146,15 @@ DEFAULT_EV_CURRENT_ENTITY = "number.de_ev_charger_charge_current"
 DEFAULT_EV_POWER_ENTITY = "sensor.garaje_de_ev_charger_cargador_ve_potencia"
 DEFAULT_EV_VOLTAGE = 230.0
 
+# Grid-quality fault sensor (template binary_sensor fed by the
+# Fronius Smart Meter phase voltages): while ON the off_grid guard
+# forces island mode — a degraded utility neutral unbalances the
+# phase-to-neutral voltages and trips the EVSE earth monitor
+# (incident 30-11). Falls back to this entity when the option was
+# never persisted.
+CONF_GRID_FAULT_ENTITY = "grid_fault_entity"
+DEFAULT_GRID_FAULT_ENTITY = "binary_sensor.incidencia_neutro"
+
 # ---------------------------------------------------------------------------
 # Parameter defaults (see docs/CONFIGURATION.md)
 # ---------------------------------------------------------------------------
