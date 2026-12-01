@@ -165,6 +165,7 @@ PV_CURTAIL_MIN_INTERVAL_S = 55  # at most one write per coordinator cycle
 GCC_MIN_A = 1.0                 # floor: below ~1 A the charge is a trickle
 GCC_DEADBAND_A = 2.0            # ignore sub-2 A target drift between evals
 GCC_MIN_INTERVAL_S = 55         # at most one write per coordinator cycle
+GCC_IMPORT_MARGIN_W = 500.0     # headroom kept under grid_max_import
 
 
 async def async_apply_control(
@@ -647,10 +648,14 @@ async def async_apply_charge_current_guard(
     Active in executor modes while the current slot is ``charge_grid``:
     the slot's ``battery_power_w`` is converted to amps at the live
     battery voltage and written to ``battery_grid_charging_current``,
-    so reserve top-ups cost watts, not the fixed 28 A rate. Outside
-    ``charge_grid`` a DSEM-owned value is restored to
-    ``DEFAULT_GRID_CHARGE_CURRENT_A``. Degrades to ``cc_*`` status
-    codes. Never raises.
+    so reserve top-ups cost watts, not the fixed 28 A rate. The write
+    is capped by live import headroom (``grid_max_import_power``
+    minus non-battery load minus 500 W margin — the standalone
+    ``deye_limitar_carga_de_bateria_a_grid_max_import`` automation is
+    absorbed and should stay gated off while an executor mode owns a
+    ``charge_grid`` slot). Outside ``charge_grid`` a DSEM-owned value
+    is restored to ``DEFAULT_GRID_CHARGE_CURRENT_A``. Degrades to
+    ``cc_*`` status codes. Never raises.
     """
     try:
         return await _charge_current_guard(hass, entry, coordinator, snapshot)
@@ -734,9 +739,43 @@ async def _charge_current_guard(
         entity_max = float(state.attributes.get("max", 350.0))
     except (TypeError, ValueError):
         entity_max = 350.0
-    want = round(
-        max(GCC_MIN_A, min(entity_max, abs(batt_w) / volts))
-    )
+    want = abs(batt_w) / volts
+
+    # Absorbed import limiter: cap the write so grid import stays
+    # under the inverter's own grid_max_import setting minus margin
+    # (same formula the standalone YAML automation used:
+    # non-battery load = grid import - battery draw). If any input
+    # is unreadable we fail open to the plan value — the inverter's
+    # internal import limit still applies.
+    if prefix:
+        limit_state = hass.states.get(
+            f"number.{prefix}_grid_max_import_power"
+        )
+        if (
+            limit_state is not None
+            and limit_state.state.lower() not in _UNAVAIL
+            and snapshot.grid_power_w is not None
+            and snapshot.battery_power_w is not None
+        ):
+            try:
+                limit_w = float(limit_state.state)
+                no_bat_w = (
+                    max(snapshot.grid_power_w, 0.0)
+                    - max(-snapshot.battery_power_w, 0.0)
+                )
+                headroom_a = max(
+                    0.0,
+                    (limit_w - no_bat_w - GCC_IMPORT_MARGIN_W) / volts,
+                )
+                want = min(want, headroom_a)
+            except (TypeError, ValueError):
+                pass
+
+    want = round(max(0.0, min(entity_max, want)))
+    if want < GCC_MIN_A:
+        # Headroom (or a near-zero plan target) below the trickle
+        # floor: writing ~0 pauses charging rather than pulsing.
+        want = 0
     try:
         current = float(state.state)
     except (TypeError, ValueError):

@@ -112,9 +112,14 @@ como máximo **un cambio por entidad y ciclo** sobre tres superficies
    amperios a la tensión viva de batería y la escribe en
    `number.battery_grid_charging_current`, de modo que un slot de
    reserva de −50 W carga a ~1 A en vez de los 28 A fijos del
-   inversor. Al salir del slot (o del modo ejecutor) restaura el
-   valor por defecto (28 A) solo si el valor actual lo escribió DSEM.
-   Estado en `plan_meta.charge_current`.
+   inversor. El valor queda además acotado por el headroom de
+   importación (`grid_max_import_power` − carga sin batería − 500 W),
+   absorbiendo la función de la automatización
+   `deye_limitar_carga_de_bateria_a_grid_max_import` — que debe quedar
+   condicionada a no actuar en slots `charge_grid` bajo modo ejecutor
+   para que ambos no peleen por el mismo number. Al salir del slot (o
+   del modo ejecutor) restaura el valor por defecto (28 A) solo si el
+   valor actual lo escribió DSEM. Estado en `plan_meta.charge_current`.
 3. **Guardia de exportación** — `work_mode`/`export_surplus`/
    `zero_export_power` (ver abajo). Su objetivo depende del modo:
    prohibir vertido (`auto` y resto) o permitirlo (`auto_export`).

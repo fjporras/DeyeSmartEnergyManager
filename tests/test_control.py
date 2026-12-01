@@ -536,6 +536,7 @@ def test_pv_curtail_no_signal_when_ct_missing():
 
 CC_NUMBER = f"number.{PREFIX}_battery_grid_charging_current"
 CC_VOLTAGE = f"sensor.{PREFIX}_battery_voltage"
+CC_GRID_MAX = f"number.{PREFIX}_grid_max_import_power"
 
 
 def _cc_env(
@@ -545,15 +546,26 @@ def _cc_env(
     mode="auto",
     voltage="53.6",
     configured=False,
+    grid_max=None,
+    grid_w=None,
+    snap_batt_w=None,
 ):
     states = {CC_NUMBER: current, CC_VOLTAGE: voltage}
+    if grid_max is not None:
+        states[CC_GRID_MAX] = grid_max
     hass = _Hass(states)
     entry = _Entry()
     if configured:
         entry.options["grid_charge_current_entity"] = CC_NUMBER
     coord = _Coordinator(action, mode=mode)
     coord.plan.current_slot.battery_power_w = batt_w
-    return hass, entry, coord, _snap()
+    snap = EnergySnapshot(
+        timestamp=datetime.now(timezone.utc),
+        battery_soc_pct=50.0,
+        grid_power_w=grid_w,
+        battery_power_w=snap_batt_w,
+    )
+    return hass, entry, coord, snap
 
 
 def _cc_run(hass, entry, coord, snap):
@@ -651,3 +663,40 @@ def test_charge_current_clamps_to_entity_max():
     # attribute wins (mock states expose no attributes -> 350 A).
     hass, entry, coord, snap = _cc_env(batt_w=-50000.0)
     assert _cc_run(hass, entry, coord, snap) == "cc_written:350"
+
+
+def test_charge_current_capped_by_import_headroom():
+    # Plan wants -3 kW (56 A) but non-battery load is already
+    # 8.5 - 1.5 = 7 kW under a 9 kW import limit with 500 W margin:
+    # headroom = (9000 - 7000 - 500) / 53.6 = 28 A. Absorbs the
+    # standalone YAML limiter so only one writer owns the number.
+    hass, entry, coord, snap = _cc_env(
+        current="40",
+        batt_w=-3000.0,
+        grid_max="9000",
+        grid_w=8500.0,
+        snap_batt_w=-1500.0,
+    )
+    assert _cc_run(hass, entry, coord, snap) == "cc_written:28"
+    assert hass.states.map[CC_NUMBER] == "28"
+
+
+def test_charge_current_pauses_when_no_headroom():
+    # Non-battery load alone exceeds limit + margin: headroom 0
+    # -> write 0 A (pause) instead of a trickle the house can't
+    # afford under the import cap.
+    hass, entry, coord, snap = _cc_env(
+        batt_w=-3000.0,
+        grid_max="9000",
+        grid_w=9600.0,
+        snap_batt_w=-100.0,
+    )
+    assert _cc_run(hass, entry, coord, snap) == "cc_written:0"
+    assert float(hass.states.map[CC_NUMBER]) == 0.0
+
+
+def test_charge_current_fails_open_without_limiter_entities():
+    # No grid_max_import entity readable: the guard keeps the plan
+    # value — the inverter's internal import limit still applies.
+    hass, entry, coord, snap = _cc_env(batt_w=-3000.0)
+    assert _cc_run(hass, entry, coord, snap) == "cc_written:56"
