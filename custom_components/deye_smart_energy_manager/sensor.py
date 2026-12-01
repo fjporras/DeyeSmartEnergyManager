@@ -174,7 +174,6 @@ SENSORS: tuple[DsemSensorDescription, ...] = (
         translation_key="export_price",
         icon="mdi:transmission-tower-export",
         device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="EUR/kWh",
         value_fn=lambda s, c: round(c.export_price_at(0), 5),
         attributes_fn=_export_price_attrs,

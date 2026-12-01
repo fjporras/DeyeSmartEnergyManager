@@ -80,7 +80,7 @@ class DsemTargetSocNumber(RestoreEntity, NumberEntity):
                 pass
         self.async_write_ha_state()
 
-    async def async_set_value(self, value: float) -> None:
+    async def async_set_native_value(self, value: float) -> None:
         """Persist the new target SOC."""
         self._store[KEY_SOC] = max(
             self._attr_native_min_value, min(self._attr_native_max_value, value)
