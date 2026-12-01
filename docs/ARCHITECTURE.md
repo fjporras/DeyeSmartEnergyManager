@@ -39,7 +39,7 @@
 │  ├─ tou.py        diagnóstico TOU (read-only)                     │
 │  ├─ plan          EnergyPlan: acción/W batt/W grid/SOC por hora    │
 │  └─ control.py    ejecutor: switch carga + guardias zero-export/   │
-│                   off_grid + conflicto automatización PVPC        │
+│                   off_grid/pv_curtail + conflicto auto. PVPC       │
 └──────────────┬─────────────────────────────────────────────────────┘
                │ coordinator.data
                ▼
@@ -92,6 +92,7 @@ Escritura exclusivamente sobre entidades solarman (NO servicios `solarman.write_
 | Límites | `number.battery_max_charging/discharging_current`, `number.grid_max_import/export_power` | Acotar potencia |
 | Modo trabajo | `select.work_mode`, `select.energy_pattern`, `select.time_of_use` | `work_mode` solo vía guardia zero-export |
 | Soporte de carga | `switch.off_grid` | Guardia: ON en slots `discharge` (única vía de descarga a carga), OFF el resto (bloquea carga de red); escritura solo tras 8 evaluaciones seguidas pidiendo el cambio (histéresis anti-ciclo-límite) |
+| Curtail FV GEN | `number.fronius*ac_power_limit` (SunSpec WMaxLimPct, integración `fronius` core + Modbus TCP en el Datamanager) | Guardia `pv_curtail`: controlador P sobre `external_power` (objetivo +20 W, deadband 150 W) → techo % de 8,2 kW nominal; paso máx ±25 %/ciclo, escala 1,2; restaura 100 % al salir de modo ejecutor o en `auto_export` (solo si el valor actual lo escribió DSEM); autodetecta el number por platform `fronius` si no se configura `pv_limit_number_entity`; nominal configurable vía `pv_rated_w` |
 
 Reglas de seguridad (control.py): validación de dominio + límites, min-dwell
 entre escrituras, histéresis, máx. reintentos, modo `safe` ante error persistente,

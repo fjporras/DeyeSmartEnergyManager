@@ -45,6 +45,8 @@ CONF_MODE = "mode"
 CONF_ENABLE_CONTROL = "enable_control"
 CONF_GRID_CHARGE_SWITCH_ENTITY = "grid_charge_switch_entity"
 CONF_PVPC_AUTOMATION_ENTITY = "pvpc_automation_entity"
+CONF_PV_LIMIT_NUMBER_ENTITY = "pv_limit_number_entity"
+CONF_PV_RATED_W = "pv_rated_w"
 CONF_LOAD_PROFILE_QUANTILE = "load_profile_quantile"
 CONF_PV_HEADROOM_ENABLED = "pv_headroom_enabled"
 
@@ -154,6 +156,15 @@ DEFAULT_EV_VOLTAGE = 230.0
 # never persisted.
 CONF_GRID_FAULT_ENTITY = "grid_fault_entity"
 DEFAULT_GRID_FAULT_ENTITY = "binary_sensor.incidencia_neutro"
+
+# PV curtailment (Fronius Symo 8.2-3-M AC-coupled to the Deye GEN port).
+# The core ``fronius`` integration exposes the SunSpec ``AC power limit``
+# (WMaxLimPct/WMaxLim_Ena) as a ``number`` entity once "Data output via
+# Modbus" = TCP is enabled on the Datamanager. Leave the option empty to
+# autodetect the single ``number`` entity on the fronius platform.
+DEFAULT_PV_LIMIT_NUMBER_ENTITY = ""
+# Symo 8.2-3-M nominal AC output — converts the % cap into watts.
+DEFAULT_PV_RATED_W = 8200.0
 
 # ---------------------------------------------------------------------------
 # Parameter defaults (see docs/CONFIGURATION.md)

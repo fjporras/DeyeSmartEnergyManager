@@ -92,6 +92,8 @@
           "pv_headroom_enabled": "Reserve battery headroom for same-day PV surplus (limits grid charging)",
           "grid_charge_switch_entity": "Grid-charging switch written by the executor (charge_grid action only)",
           "pvpc_automation_entity": "Legacy automation sharing the grid-charging switch — suspended automatically while an executor mode is active",
+          "pv_limit_number_entity": "Fronius AC power-limit number (SunSpec; leave empty for autodetect)",
+          "pv_rated_w": "PV nominal power (Fronius rating)",
           "ev_state_entity": "EV charger — state",
           "ev_charge_current_entity": "EV charger — charge current",
           "ev_power_entity": "EV charger — charge power"
@@ -113,7 +115,9 @@
           "influx_export_tag": "Default: excedentes",
           "ev_state_entity": "e.g. sensor.de_ev_charger_estado; boosts the load forecast while it reports charging",
           "ev_charge_current_entity": "number entity in A; used only when no power sensor is set",
-          "ev_power_entity": "Measured charge power (W or kW); preferred for three-phase chargers — leave empty to estimate A x 230 V"
+          "ev_power_entity": "Measured charge power (W or kW); preferred for three-phase chargers — leave empty to estimate A x 230 V",
+          "pv_limit_number_entity": "Appears on the Fronius device after enabling 'Data output via Modbus' = TCP on the Datamanager (SunSpec AC power limit / WMaxLimPct). Required for proportional PV curtailment.",
+          "pv_rated_w": "Nominal AC power of the AC-coupled inverter — converts the % limit into watts (Symo 8.2-3-M = 8200)"
         }
       }
     },

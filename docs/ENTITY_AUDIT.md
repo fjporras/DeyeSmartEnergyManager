@@ -194,7 +194,17 @@ Prefijo común Deye: `*.deye_sun_15k_sg05lp3_eu_sm2_*` (algunas con prefijo de �
 
 > ⚠️ **Criterio de control DSEM:** usar únicamente `number`, `select`, `switch`, `time` — escritura vía servicios estándar de HA. Los servicios `solarman.write_*` (Modbus crudo) quedan **prohibidos** por riesgo y por la especificación del proyecto. Toda escritura pasa por la capa de validación de DSEM y está vetada en SHADOW.
 
-### 5.3. FRONIUS — Lectura (sin entidades de control)
+### 5.3. FRONIUS
+
+**Control (SunSpec Modbus TCP — Datamanager 192.168.1.3:502, activado 2026-11-22):**
+la integración `fronius` core descubre el control `WMaxLimPct` cuando el
+Datamanager tiene *Settings → Modbus → Data output via Modbus = TCP*:
+
+| entity_id | Valor | Unidad | Función DSEM |
+|---|---|---|---|
+| `number.*fronius*ac_power_limit` (platform `fronius`) | 0–100 | % | **Actuador `pv_curtail`:** techo de potencia AC del Symo (SunSpec `WMaxLimPct` + `WMaxLim_Ena`, % de 8,2 kW nominal). Escritura `number.set_value`; DSEM lo conduce con un lazo P sobre `external_power` (guardia `pv_curtail`, `control.py`). Autodetectado por platform; override vía opción `pv_limit_number_entity` |
+
+**Lectura:**
 
 | entity_id | Estado | Unidad | Función DSEM |
 |---|---|---|---|

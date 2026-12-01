@@ -35,6 +35,13 @@ class _States:
         value = self.map.get(entity_id)
         return None if value is None else _State(value)
 
+    def async_all(self, domain=None):
+        return [
+            _State(v)
+            for k, v in self.map.items()
+            if domain is None or k.startswith(f"{domain}.")
+        ]
+
 
 class _Services:
     def __init__(self, states):
@@ -47,6 +54,8 @@ class _Services:
             self._states.map[params["entity_id"]] = (
                 "on" if service == "turn_on" else "off"
             )
+        elif domain == "number" and service == "set_value":
+            self._states.map[params["entity_id"]] = str(params["value"])
 
 
 class _Hass:
@@ -412,3 +421,110 @@ def test_grid_fault_blocked_by_hard_soc_floor():
     hass.states.map[fault] = "on"
     assert _run(hass, entry, coord, snap) == "og_low_soc"
     assert hass.states.map[SWITCH] == "off"
+
+
+# ---------------------------------------------------------------------------
+# pv_curtail guard (Fronius AC power limit via SunSpec WMaxLimPct)
+# ---------------------------------------------------------------------------
+
+PV_NUMBER = "number.froniussymo_8_2_3_m_1_ac_power_limit"
+
+
+def _pv_env(
+    limit="100",
+    grid_w=0.0,
+    mode="auto",
+    configured=True,
+):
+    states = {PV_NUMBER: limit}
+    hass = _Hass(states)
+    entry = _Entry()
+    if configured:
+        entry.options["pv_limit_number_entity"] = PV_NUMBER
+    coord = _Coordinator("import", mode=mode)
+    snap = EnergySnapshot(
+        timestamp=datetime.now(timezone.utc), grid_power_w=grid_w
+    )
+    return hass, entry, coord, snap
+
+
+def _pv_run(hass, entry, coord, snap):
+    return asyncio.run(
+        control._pv_curtail_guard(hass, entry, coord, snap)
+    )
+
+
+def test_pv_curtail_lowers_cap_when_exporting():
+    # External CT sees ~2 kW export: error ≈ −2020 W → step −29 %,
+    # clipped to −25 → cap 100 → 75.
+    hass, entry, coord, snap = _pv_env(grid_w=-2000.0)
+    assert _pv_run(hass, entry, coord, snap) == "pc_written:75"
+    assert hass.states.map[PV_NUMBER] == "75"
+    marker = f"{DOMAIN}_pvcurtail_owned_{entry.entry_id}"
+    assert hass.data[DOMAIN][marker] is True
+
+
+def test_pv_curtail_raises_cap_when_importing():
+    # Capped at 30 with ~1 kW import: the Fronius is starved while
+    # PV could serve more — raise by ~14 %.
+    hass, entry, coord, snap = _pv_env(limit="30", grid_w=1000.0)
+    assert _pv_run(hass, entry, coord, snap) == "pc_written:44"
+    assert hass.states.map[PV_NUMBER] == "44"
+
+
+def test_pv_curtail_deadband_holds():
+    # |grid − 20 W| inside the 150 W deadband → no write.
+    hass, entry, coord, snap = _pv_env(limit="60", grid_w=120.0)
+    assert _pv_run(hass, entry, coord, snap) == "pc_ok:60"
+    assert hass.services.calls == []
+
+
+def test_pv_curtail_clamps_to_zero_on_big_export():
+    # Export beyond what one 25 % step covers: consecutive cycles
+    # ratchet down to the floor — full curtail when nothing can
+    # absorb the surplus.
+    hass, entry, coord, snap = _pv_env(limit="40", grid_w=-6000.0)
+    assert _pv_run(hass, entry, coord, snap) == "pc_written:15"
+    coord._pv_last_write = None
+    assert _pv_run(hass, entry, coord, snap) == "pc_written:0"
+    assert hass.states.map[PV_NUMBER] == "0"
+
+
+def test_pv_curtail_rate_limited_between_writes():
+    hass, entry, coord, snap = _pv_env(grid_w=-2000.0)
+    assert _pv_run(hass, entry, coord, snap) == "pc_written:75"
+    hass.states.map[PV_NUMBER] = "50"  # external change mid-cycle
+    assert _pv_run(hass, entry, coord, snap) == "pc_rate_limited"
+
+
+def test_pv_curtail_restores_100_when_control_inactive():
+    # Leaving executor modes (or auto_export) restores a DSEM-owned
+    # cap so PV is never left throttled without supervision.
+    for mode in ("shadow", "auto_export"):
+        hass, entry, coord, snap = _pv_env(limit="35", mode=mode)
+        hass.data[DOMAIN] = {
+            f"{DOMAIN}_pvcurtail_owned_{entry.entry_id}": True
+        }
+        assert _pv_run(hass, entry, coord, snap) is None
+        assert hass.states.map[PV_NUMBER] == "100"
+
+
+def test_pv_curtail_no_entity_without_fronius_number():
+    # Modbus TCP not yet enabled: no number on the fronius platform
+    # and no configured entity → clean status, no writes.
+    hass = _Hass({})
+    entry = _Entry()
+    coord = _Coordinator("import")
+    snap = EnergySnapshot(
+        timestamp=datetime.now(timezone.utc), grid_power_w=-2000.0
+    )
+    assert _pv_run(hass, entry, coord, snap) == "pc_no_entity"
+
+
+def test_pv_curtail_no_signal_when_ct_missing():
+    hass, entry, coord, snap = _pv_env()
+    snap = EnergySnapshot(
+        timestamp=datetime.now(timezone.utc), grid_power_w=None
+    )
+    assert _pv_run(hass, entry, coord, snap) == "pc_no_signal"
+    assert hass.services.calls == []

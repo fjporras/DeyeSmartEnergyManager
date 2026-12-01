@@ -10,6 +10,14 @@ Writable surface (all gated by mode + ``enable_control``):
     (surplus PV may be sold to the grid, but the battery takes it
     first); every other executor mode enforces zero-export
     (``Zero Export To CT`` + ``export_surplus`` off + 20 W margin).
+  * ``pv_curtail`` guard — proportional Fronius curtailment through the
+    SunSpec ``AC power limit`` number (WMaxLimPct) exposed by the core
+    ``fronius`` integration once Modbus TCP is enabled on the
+    Datamanager. A bounded P-controller on the external CT keeps
+    ``grid_power_w`` at ~+20 W import, so the AC-coupled inverter never
+    produces more than load + battery can absorb — the on-grid
+    proportional curtailment the GEN relay cannot do. ``auto_export``
+    restores 100 %.
   * ``off_grid`` guard — ON only while the plan expects the battery to
     serve the load (``discharge`` slots), OFF otherwise because it
     blocks grid charging. Verified live: this inverter only discharges
@@ -44,9 +52,12 @@ from .const import (
     CONF_GRID_CHARGE_SWITCH_ENTITY,
     CONF_PVPC_AUTOMATION_ENTITY,
     CONF_GRID_FAULT_ENTITY,
+    CONF_PV_LIMIT_NUMBER_ENTITY,
+    CONF_PV_RATED_W,
     CONF_RESERVE_SOC_PCT,
     CONTROL_MODES,
     DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
+    DEFAULT_PV_RATED_W,
     DEFAULT_PVPC_AUTOMATION_ENTITY,
     DEFAULT_RESERVE_SOC_PCT,
     MODE_AUTO_EXPORT,
@@ -117,6 +128,21 @@ OFFGRID_WRITE_PERSIST_EVALS = 8
 # for GRID_FAULT_CLEAR_HOLD_S; each reconnect then acts as a probe
 # that re-detects a persistent fault within ~1 min.
 GRID_FAULT_CLEAR_HOLD_S = 1200
+
+# PV curtail controller (Fronius ``AC power limit`` number, SunSpec
+# WMaxLimPct). Bounded P-controller on the external CT — the
+# authoritative grid-exchange point. Exporting lowers the cap,
+# importing beyond the deadband raises it back to 100 %. The cap is a
+# percentage of nominal AC power (``pv_rated_w``), not a feed-in limit,
+# so it must never go below what the house+battery can absorb — the
+# feedback on the CT keeps that invariant without modelling the BMS
+# charge taper.
+PV_CURTAIL_TARGET_W = 20.0      # import bias, same as zero_export margin
+PV_CURTAIL_DEADBAND_W = 150.0   # CT noise / steady-state deadband
+PV_CURTAIL_GAIN = 1.2           # W->% conversion gain
+PV_CURTAIL_MAX_STEP_PCT = 25.0  # bounded adjustment per evaluation
+PV_CURTAIL_MIN_PCT = 0.0        # <10 % may force the Fronius to standby
+PV_CURTAIL_MIN_INTERVAL_S = 55  # at most one write per coordinator cycle
 
 
 async def async_apply_control(
@@ -427,6 +453,152 @@ async def _zero_export_guard(hass, entry, coordinator) -> str | None:
     if saw_unavailable:
         return "ze_unavailable"
     return "ze_ok"
+
+
+def _pv_limit_entity(hass: HomeAssistant, entry) -> str | None:
+    """Resolve the Fronius AC power-limit number entity.
+
+    The explicit option wins; otherwise autodetect the ``number``
+    entity on the ``fronius`` platform — on a non-hybrid Symo the only
+    one is the SunSpec ``AC power limit`` (WMaxLimPct). ``None`` when
+    no candidate exists (Modbus TCP not yet enabled on the
+    Datamanager).
+    """
+    configured = entry.options.get(CONF_PV_LIMIT_NUMBER_ENTITY)
+    if configured:
+        return configured
+    candidates = [
+        state.entity_id
+        for state in hass.states.async_all("number")
+        if "fronius" in state.entity_id
+    ]
+    if len(candidates) == 1:
+        return candidates[0]
+    for entity_id in candidates:
+        if "power_limit" in entity_id or "potencia" in entity_id:
+            return entity_id
+    return candidates[0] if candidates else None
+
+
+async def async_apply_pv_curtail_guard(
+    hass: HomeAssistant,
+    entry,
+    coordinator,
+    snapshot: EnergySnapshot,
+) -> str | None:
+    """Proportional zero-export for the Fronius on the GEN port.
+
+    Active in every executor mode except ``auto_export`` (where surplus
+    sale is allowed). A bounded P-controller moves the SunSpec
+    ``AC power limit`` so the AC-coupled inverter produces at most what
+    load + battery can absorb: ``grid_power_w`` (external CTs,
+    +import/−export) is held at ~+20 W. Degrades to ``pc_*`` status
+    codes; a DSEM-owned cap is restored to 100 % whenever control is
+    not active. Never raises.
+    """
+    try:
+        return await _pv_curtail_guard(hass, entry, coordinator, snapshot)
+    except Exception as err:  # noqa: BLE001 - control must never break updates
+        _LOGGER.warning("DSEM pv-curtail guard error: %s", err)
+        return "pc_error"
+
+
+async def _pv_curtail_guard(
+    hass: HomeAssistant, entry, coordinator, snapshot: EnergySnapshot
+) -> str | None:
+    active = (
+        coordinator.mode in CONTROL_MODES
+        and coordinator.mode != MODE_AUTO_EXPORT
+        and entry.options.get(CONF_ENABLE_CONTROL, False)
+    )
+    entity_id = _pv_limit_entity(hass, entry)
+    marker = f"{DOMAIN}_pvcurtail_owned_{entry.entry_id}"
+    store = hass.data.setdefault(DOMAIN, {})
+
+    if not active:
+        if entity_id and store.pop(marker, False):
+            state = hass.states.get(entity_id)
+            if state is not None and state.state.lower() not in _UNAVAIL:
+                try:
+                    if float(state.state) < 99.5:
+                        ok = await _write_entity_and_verify(
+                            hass, entity_id, "number", "set_value",
+                            {"entity_id": entity_id, "value": 100}, 100,
+                        )
+                        _LOGGER.info(
+                            "DSEM pv-curtail: restored %s to 100 %% (ok=%s)",
+                            entity_id, ok,
+                        )
+                except (TypeError, ValueError):
+                    pass
+        return None
+
+    if entity_id is None:
+        return "pc_no_entity"
+    now = dt_util.now()
+    backoff = getattr(coordinator, "_pv_backoff_until", None)
+    if backoff and now < backoff:
+        return "pc_backoff"
+    ready_at = getattr(coordinator, "_control_ready_at", None)
+    if ready_at and now < ready_at:
+        return "pc_startup_grace"
+    state = hass.states.get(entity_id)
+    if state is None or state.state.lower() in _UNAVAIL:
+        return "pc_unavailable"
+    grid_w = snapshot.grid_power_w
+    if grid_w is None:
+        return "pc_no_signal"
+    try:
+        current = float(state.state)
+    except (TypeError, ValueError):
+        return "pc_bad_state"
+
+    error = grid_w - PV_CURTAIL_TARGET_W
+    if abs(error) <= PV_CURTAIL_DEADBAND_W:
+        return f"pc_ok:{current:.0f}"
+    rated = float(
+        entry.options.get(CONF_PV_RATED_W, DEFAULT_PV_RATED_W)
+    )
+    if rated <= 0:
+        return "pc_bad_rated"
+    step = error / rated * 100.0 * PV_CURTAIL_GAIN
+    step = max(-PV_CURTAIL_MAX_STEP_PCT, min(PV_CURTAIL_MAX_STEP_PCT, step))
+    want = round(
+        max(PV_CURTAIL_MIN_PCT, min(100.0, current + step))
+    )
+    if want == round(current):
+        return f"pc_ok:{current:.0f}"
+
+    last_write = getattr(coordinator, "_pv_last_write", None)
+    if last_write and (now - last_write).total_seconds() \
+            < PV_CURTAIL_MIN_INTERVAL_S:
+        return "pc_rate_limited"
+
+    ok = await _write_entity_and_verify(
+        hass, entity_id, "number", "set_value",
+        {"entity_id": entity_id, "value": want}, want,
+    )
+    coordinator._pv_last_write = now
+    if ok:
+        store[marker] = True
+        coordinator._pv_failures = 0
+        _LOGGER.info(
+            "DSEM pv-curtail: %s -> %s%% (grid %+d W)",
+            entity_id, want, int(grid_w),
+        )
+        return f"pc_written:{want}"
+    failures = getattr(coordinator, "_pv_failures", 0) + 1
+    coordinator._pv_failures = failures
+    if failures >= 3:
+        coordinator._pv_backoff_until = now + timedelta(
+            seconds=CONTROL_BACKOFF_S
+        )
+        _LOGGER.error(
+            "DSEM pv-curtail: %d consecutive write failures on %s",
+            failures, entity_id,
+        )
+        return "pc_write_failed_backoff"
+    return "pc_write_failed"
 
 
 async def async_apply_offgrid_guard(

@@ -81,6 +81,8 @@
           "pv_headroom_enabled": "Reservar margen de batería para el excedente FV del día (limita la carga de red)",
           "grid_charge_switch_entity": "Interruptor de carga de red que escribe el ejecutor (solo acción charge_grid)",
           "pvpc_automation_entity": "Automatización legada que comparte el interruptor de carga — se pausa automáticamente en modos ejecutores",
+          "pv_limit_number_entity": "Number de límite de potencia CA del Fronius (SunSpec; vacío = autodetección)",
+          "pv_rated_w": "Potencia nominal FV (rating del Fronius)",
           "ev_state_entity": "Cargador VE — estado",
           "ev_charge_current_entity": "Cargador VE — corriente de carga",
           "ev_power_entity": "Cargador VE — potencia de carga"

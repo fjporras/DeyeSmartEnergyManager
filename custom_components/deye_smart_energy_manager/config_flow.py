@@ -51,9 +51,11 @@ from .const import (
     CONF_PV_FORECAST_ENTITY,
     CONF_PV_FORECAST_TOMORROW_ENTITY,
     CONF_PV_HEADROOM_ENABLED,
+    CONF_PV_LIMIT_NUMBER_ENTITY,
     CONF_PV_PEAK_TODAY_ENTITY,
     CONF_PV_PEAK_TOMORROW_ENTITY,
     CONF_PV_POWER_ENTITY,
+    CONF_PV_RATED_W,
     CONF_RESERVE_SOC_PCT,
     CONF_SOC_MAX_PCT,
     CONF_SOC_MIN_PCT,
@@ -95,6 +97,7 @@ from .const import (
     DEFAULT_PV_PEAK_TODAY_ENTITY,
     DEFAULT_PV_PEAK_TOMORROW_ENTITY,
     DEFAULT_PV_POWER_ENTITY,
+    DEFAULT_PV_RATED_W,
     DEFAULT_RESERVE_SOC_PCT,
     DEFAULT_SOC_MAX_PCT,
     DEFAULT_SOC_MIN_PCT,
@@ -311,6 +314,7 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
             CONF_PV_HEADROOM_ENABLED: DEFAULT_PV_HEADROOM_ENABLED,
             CONF_GRID_CHARGE_SWITCH_ENTITY: DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
             CONF_PVPC_AUTOMATION_ENTITY: DEFAULT_PVPC_AUTOMATION_ENTITY,
+            CONF_PV_RATED_W: DEFAULT_PV_RATED_W,
             **self.config_entry.options,
         }
         return self.async_show_form(
@@ -335,6 +339,20 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                             CONF_PVPC_AUTOMATION_ENTITY
                         ): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="automation")
+                        ),
+                        vol.Optional(
+                            CONF_PV_LIMIT_NUMBER_ENTITY
+                        ): selector.EntitySelector(
+                            selector.EntitySelectorConfig(domain="number")
+                        ),
+                        vol.Required(CONF_PV_RATED_W): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=500,
+                                max=50000,
+                                step=100,
+                                mode=selector.NumberSelectorMode.BOX,
+                                unit_of_measurement="W",
+                            )
                         ),
                         vol.Optional(CONF_EV_STATE_ENTITY): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="sensor")
