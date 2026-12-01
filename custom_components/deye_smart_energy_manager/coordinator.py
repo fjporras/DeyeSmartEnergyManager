@@ -671,6 +671,7 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
         if self.plan is not None:
             await self._async_log_plan(self.plan)
         from .control import (
+            async_apply_charge_current_guard,
             async_apply_control,
             async_apply_offgrid_guard,
             async_apply_pv_curtail_guard,
@@ -694,6 +695,11 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
         )
         if og_state:
             self.plan_meta["offgrid"] = og_state
+        cc_state = await async_apply_charge_current_guard(
+            self.hass, self._entry, self, snapshot
+        )
+        if cc_state:
+            self.plan_meta["charge_current"] = cc_state
         control_state = await async_apply_control(
             self.hass, self._entry, self, snapshot
         )

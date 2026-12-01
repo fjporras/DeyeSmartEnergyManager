@@ -91,6 +91,7 @@
           "load_profile_quantile": "Load profile quantile (0.5-0.95)",
           "pv_headroom_enabled": "Reserve battery headroom for same-day PV surplus (limits grid charging)",
           "grid_charge_switch_entity": "Grid-charging switch written by the executor (charge_grid action only)",
+          "grid_charge_current_entity": "Battery grid-charging current number (optional; the executor writes the plan's charge power in amps here)",
           "pvpc_automation_entity": "Legacy automation sharing the grid-charging switch — suspended automatically while an executor mode is active",
           "pv_limit_number_entity": "Fronius AC power-limit number (SunSpec; leave empty for autodetect)",
           "pv_rated_w": "PV nominal power (Fronius rating)",

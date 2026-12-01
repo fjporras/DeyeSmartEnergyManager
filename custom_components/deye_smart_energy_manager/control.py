@@ -18,6 +18,12 @@ Writable surface (all gated by mode + ``enable_control``):
     produces more than load + battery can absorb — the on-grid
     proportional curtailment the GEN relay cannot do. ``auto_export``
     restores 100 %.
+  * ``charge_current`` guard — converts the current ``charge_grid``
+    slot's ``battery_power_w`` into amps at the live battery voltage
+    and writes ``battery_grid_charging_current``, so a ~50 W reserve
+    top-up charges at ~1 A instead of the fixed 28 A the switch alone
+    would apply. A DSEM-owned value is restored to the default when
+    the slot is no longer ``charge_grid``.
   * ``off_grid`` guard — ON only while the plan expects the battery to
     serve the load (``discharge`` slots), OFF otherwise because it
     blocks grid charging. Verified live: this inverter only discharges
@@ -49,6 +55,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ENABLE_CONTROL,
+    CONF_GRID_CHARGE_CURRENT_ENTITY,
     CONF_GRID_CHARGE_SWITCH_ENTITY,
     CONF_PVPC_AUTOMATION_ENTITY,
     CONF_GRID_FAULT_ENTITY,
@@ -56,6 +63,8 @@ from .const import (
     CONF_PV_RATED_W,
     CONF_RESERVE_SOC_PCT,
     CONTROL_MODES,
+    DEFAULT_BATT_NOMINAL_V,
+    DEFAULT_GRID_CHARGE_CURRENT_A,
     DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
     DEFAULT_PV_RATED_W,
     DEFAULT_PVPC_AUTOMATION_ENTITY,
@@ -143,6 +152,19 @@ PV_CURTAIL_GAIN = 1.2           # W->% conversion gain
 PV_CURTAIL_MAX_STEP_PCT = 25.0  # bounded adjustment per evaluation
 PV_CURTAIL_MIN_PCT = 0.0        # <10 % may force the Fronius to standby
 PV_CURTAIL_MIN_INTERVAL_S = 55  # at most one write per coordinator cycle
+
+# Charge-current controller (Deye ``Battery Grid Charging Current``
+# number). The switch write only opens the tap — the inverter then
+# charges at this fixed current, so the ~50 W "reserve top-up"
+# charge_grid slots physically pulled ~1.4 kW at the default 28 A
+# (live 2026-12-01, 20:00 slot at 0.37 €/kWh). While the current slot
+# is ``charge_grid`` the guard writes the slot's ``battery_power_w``
+# converted to amps (÷ live battery voltage); outside it, a DSEM-owned
+# value is restored to ``DEFAULT_GRID_CHARGE_CURRENT_A`` so manual or
+# other-path charging is unaffected.
+GCC_MIN_A = 1.0                 # floor: below ~1 A the charge is a trickle
+GCC_DEADBAND_A = 2.0            # ignore sub-2 A target drift between evals
+GCC_MIN_INTERVAL_S = 55         # at most one write per coordinator cycle
 
 
 async def async_apply_control(
@@ -599,6 +621,159 @@ async def _pv_curtail_guard(
         )
         return "pc_write_failed_backoff"
     return "pc_write_failed"
+
+
+def _gcc_entity(hass: HomeAssistant, entry, coordinator) -> str | None:
+    """Resolve the battery grid-charging-current number entity.
+
+    The explicit option wins; otherwise derive it from the inverter
+    entity prefix (``number.<prefix>_battery_grid_charging_current``).
+    """
+    configured = entry.options.get(CONF_GRID_CHARGE_CURRENT_ENTITY)
+    if configured:
+        return configured
+    prefix = coordinator._entity_prefix()
+    return f"number.{prefix}_battery_grid_charging_current" if prefix else None
+
+
+async def async_apply_charge_current_guard(
+    hass: HomeAssistant,
+    entry,
+    coordinator,
+    snapshot: EnergySnapshot,
+) -> str | None:
+    """Write the plan's charge power into the Deye charge current.
+
+    Active in executor modes while the current slot is ``charge_grid``:
+    the slot's ``battery_power_w`` is converted to amps at the live
+    battery voltage and written to ``battery_grid_charging_current``,
+    so reserve top-ups cost watts, not the fixed 28 A rate. Outside
+    ``charge_grid`` a DSEM-owned value is restored to
+    ``DEFAULT_GRID_CHARGE_CURRENT_A``. Degrades to ``cc_*`` status
+    codes. Never raises.
+    """
+    try:
+        return await _charge_current_guard(hass, entry, coordinator, snapshot)
+    except Exception as err:  # noqa: BLE001 - control must never break updates
+        _LOGGER.warning("DSEM charge-current guard error: %s", err)
+        return "cc_error"
+
+
+async def _charge_current_guard(
+    hass: HomeAssistant, entry, coordinator, snapshot: EnergySnapshot
+) -> str | None:
+    active = (
+        coordinator.mode in CONTROL_MODES
+        and entry.options.get(CONF_ENABLE_CONTROL, False)
+    )
+    entity_id = _gcc_entity(hass, entry, coordinator)
+    marker = f"{DOMAIN}_gcc_owned_{entry.entry_id}"
+    store = hass.data.setdefault(DOMAIN, {})
+    plan = coordinator.plan
+    slot = plan.current_slot if plan else None
+    charging = slot is not None and slot.action == ACTION_CHARGE_GRID
+
+    if not active or not charging:
+        # Leaving executor modes or leaving a charge slot: hand the
+        # number back at the default only when DSEM wrote it.
+        if entity_id and store.pop(marker, False):
+            state = hass.states.get(entity_id)
+            if state is not None and state.state.lower() not in _UNAVAIL:
+                try:
+                    if abs(
+                        float(state.state) - DEFAULT_GRID_CHARGE_CURRENT_A
+                    ) > 0.51:
+                        ok = await _write_entity_and_verify(
+                            hass, entity_id, "number", "set_value",
+                            {
+                                "entity_id": entity_id,
+                                "value": DEFAULT_GRID_CHARGE_CURRENT_A,
+                            },
+                            DEFAULT_GRID_CHARGE_CURRENT_A,
+                        )
+                        _LOGGER.info(
+                            "DSEM charge-current: restored %s to %.0f A"
+                            " (ok=%s)",
+                            entity_id, DEFAULT_GRID_CHARGE_CURRENT_A, ok,
+                        )
+                except (TypeError, ValueError):
+                    pass
+        return None
+
+    if entity_id is None:
+        return "cc_no_entity"
+    now = dt_util.now()
+    backoff = getattr(coordinator, "_cc_backoff_until", None)
+    if backoff and now < backoff:
+        return "cc_backoff"
+    ready_at = getattr(coordinator, "_control_ready_at", None)
+    if ready_at and now < ready_at:
+        return "cc_startup_grace"
+    state = hass.states.get(entity_id)
+    if state is None or state.state.lower() in _UNAVAIL:
+        return "cc_unavailable"
+    if snapshot.missing_entities or snapshot.stale_entities:
+        return "cc_unsafe_data"
+    batt_w = slot.battery_power_w
+    if batt_w is None or batt_w >= 0:
+        return "cc_no_charge_target"
+
+    prefix = coordinator._entity_prefix()
+    volts = DEFAULT_BATT_NOMINAL_V
+    if prefix:
+        voltage = hass.states.get(f"sensor.{prefix}_battery_voltage")
+        if voltage is not None and voltage.state.lower() not in _UNAVAIL:
+            try:
+                measured = float(voltage.state)
+                if measured > 0:
+                    volts = measured
+            except (TypeError, ValueError):
+                pass
+
+    try:
+        entity_max = float(state.attributes.get("max", 350.0))
+    except (TypeError, ValueError):
+        entity_max = 350.0
+    want = round(
+        max(GCC_MIN_A, min(entity_max, abs(batt_w) / volts))
+    )
+    try:
+        current = float(state.state)
+    except (TypeError, ValueError):
+        return "cc_bad_state"
+    if abs(want - current) <= GCC_DEADBAND_A:
+        return f"cc_ok:{current:.0f}"
+
+    last_write = getattr(coordinator, "_cc_last_write", None)
+    if last_write and (now - last_write).total_seconds() \
+            < GCC_MIN_INTERVAL_S:
+        return "cc_rate_limited"
+
+    ok = await _write_entity_and_verify(
+        hass, entity_id, "number", "set_value",
+        {"entity_id": entity_id, "value": want}, want,
+    )
+    coordinator._cc_last_write = now
+    if ok:
+        store[marker] = True
+        coordinator._cc_failures = 0
+        _LOGGER.info(
+            "DSEM charge-current: %s -> %s A (plan %.0f W @ %.1f V)",
+            entity_id, want, batt_w, volts,
+        )
+        return f"cc_written:{want}"
+    failures = getattr(coordinator, "_cc_failures", 0) + 1
+    coordinator._cc_failures = failures
+    if failures >= 3:
+        coordinator._cc_backoff_until = now + timedelta(
+            seconds=CONTROL_BACKOFF_S
+        )
+        _LOGGER.error(
+            "DSEM charge-current: %d consecutive write failures on %s",
+            failures, entity_id,
+        )
+        return "cc_write_failed_backoff"
+    return "cc_write_failed"
 
 
 async def async_apply_offgrid_guard(

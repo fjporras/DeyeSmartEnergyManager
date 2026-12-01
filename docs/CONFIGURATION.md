@@ -96,6 +96,7 @@ Las series usadas quedan visibles en los atributos de
 | `mode` | `shadow` | Modo inicial obligatorio |
 | `enable_control` | `false` | Habilita modos ejecutores; sin él, `select.dsem_mode` rechaza `auto`/`auto_export`/`economic`/`solar_priority`/`backup`/`target_soc` |
 | `grid_charge_switch_entity` | `switch.deye_…_battery_grid_charging` | Interruptor que escribe el ejecutor (acción `charge_grid` → on; resto → off) |
+| `grid_charge_current_entity` | `number.deye_…_battery_grid_charging_current` | *(opcional)* Corriente de carga desde red: en slots `charge_grid` el ejecutor escribe aquí la potencia del slot convertida a amperios; si se omite se deriva del prefijo del inversor |
 | `pvpc_automation_entity` | `automation.pvpc_carga_bateria_deye_en_horas_baratas` | Automatización legada que comparte el interruptor; DSEM la pausa/restaura automáticamente |
 
 #### Ejecutor (`control.py`)
@@ -105,13 +106,20 @@ como máximo **un cambio por entidad y ciclo** sobre tres superficies
 (verificadas en vivo el 2026-11-16):
 
 1. `switch.battery_grid_charging` — permiso de carga desde red
-   (`charge_grid` → on; resto → off). El inversor decide potencia y
-   tiempos. Estado en `plan_meta.control`.
-2. **Guardia de exportación** — `work_mode`/`export_surplus`/
+   (`charge_grid` → on; resto → off). Estado en `plan_meta.control`.
+2. **Guardia `charge_current`** — en slots `charge_grid` convierte la
+   potencia del slot (`battery_power_w`, negativa al cargar) a
+   amperios a la tensión viva de batería y la escribe en
+   `number.battery_grid_charging_current`, de modo que un slot de
+   reserva de −50 W carga a ~1 A en vez de los 28 A fijos del
+   inversor. Al salir del slot (o del modo ejecutor) restaura el
+   valor por defecto (28 A) solo si el valor actual lo escribió DSEM.
+   Estado en `plan_meta.charge_current`.
+3. **Guardia de exportación** — `work_mode`/`export_surplus`/
    `zero_export_power` (ver abajo). Su objetivo depende del modo:
    prohibir vertido (`auto` y resto) o permitirlo (`auto_export`).
    Estado en `plan_meta.zero_export`.
-3. **Guardia `off_grid`** — ON solo en slots `discharge`, OFF el resto
+4. **Guardia `off_grid`** — ON solo en slots `discharge`, OFF el resto
    (ver abajo). Estado en `plan_meta.offgrid`.
 
 **Guardia de exportación** (`plan_meta.zero_export`): en el mismo ciclo

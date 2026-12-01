@@ -80,6 +80,7 @@
           "load_profile_quantile": "Cuantil del perfil de carga (0,5-0,95)",
           "pv_headroom_enabled": "Reservar margen de batería para el excedente FV del día (limita la carga de red)",
           "grid_charge_switch_entity": "Interruptor de carga de red que escribe el ejecutor (solo acción charge_grid)",
+          "grid_charge_current_entity": "Número de corriente de carga de batería desde red (opcional; el ejecutor escribe aquí la potencia de carga del plan en amperios)",
           "pvpc_automation_entity": "Automatización legada que comparte el interruptor de carga — se pausa automáticamente en modos ejecutores",
           "pv_limit_number_entity": "Number de límite de potencia CA del Fronius (SunSpec; vacío = autodetección)",
           "pv_rated_w": "Potencia nominal FV (rating del Fronius)",

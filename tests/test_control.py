@@ -528,3 +528,126 @@ def test_pv_curtail_no_signal_when_ct_missing():
     )
     assert _pv_run(hass, entry, coord, snap) == "pc_no_signal"
     assert hass.services.calls == []
+
+
+# ---------------------------------------------------------------------------
+# charge_current guard (plan charge power -> inverter amps)
+# ---------------------------------------------------------------------------
+
+CC_NUMBER = f"number.{PREFIX}_battery_grid_charging_current"
+CC_VOLTAGE = f"sensor.{PREFIX}_battery_voltage"
+
+
+def _cc_env(
+    current="28",
+    batt_w=-50.0,
+    action="charge_grid",
+    mode="auto",
+    voltage="53.6",
+    configured=False,
+):
+    states = {CC_NUMBER: current, CC_VOLTAGE: voltage}
+    hass = _Hass(states)
+    entry = _Entry()
+    if configured:
+        entry.options["grid_charge_current_entity"] = CC_NUMBER
+    coord = _Coordinator(action, mode=mode)
+    coord.plan.current_slot.battery_power_w = batt_w
+    return hass, entry, coord, _snap()
+
+
+def _cc_run(hass, entry, coord, snap):
+    return asyncio.run(
+        control._charge_current_guard(hass, entry, coord, snap)
+    )
+
+
+def test_charge_current_writes_amps_for_reserve_topup():
+    # The 2026-12-01 scenario: a -50 W reserve slot opened the switch
+    # and the inverter charged at the fixed 28 A (~1.4 kW). The guard
+    # converts -50 W / 53.6 V -> ~1 A before the switch opens.
+    hass, entry, coord, snap = _cc_env()
+    assert _cc_run(hass, entry, coord, snap) == "cc_written:1"
+    assert hass.states.map[CC_NUMBER] == "1"
+    marker = f"{DOMAIN}_gcc_owned_{entry.entry_id}"
+    assert hass.data[DOMAIN][marker] is True
+
+
+def test_charge_current_scales_with_slot_power():
+    # A genuine arbitrage slot (-3 kW) lands well above the floor.
+    hass, entry, coord, snap = _cc_env(batt_w=-3000.0)
+    assert _cc_run(hass, entry, coord, snap) == "cc_written:56"
+    assert hass.states.map[CC_NUMBER] == "56"
+
+
+def test_charge_current_deadband_holds():
+    hass, entry, coord, snap = _cc_env(current="27", batt_w=-1400.0)
+    # 1400 / 53.6 = 26.1 -> want 26, |26 - 27| = 1 < deadband
+    assert _cc_run(hass, entry, coord, snap) == "cc_ok:27"
+    assert hass.services.calls == []
+
+
+def test_charge_current_rate_limited_between_writes():
+    hass, entry, coord, snap = _cc_env(batt_w=-3000.0)
+    assert _cc_run(hass, entry, coord, snap) == "cc_written:56"
+    hass.states.map[CC_NUMBER] = "28"  # external change mid-cycle
+    assert _cc_run(hass, entry, coord, snap) == "cc_rate_limited"
+
+
+def test_charge_current_restores_default_leaving_slot():
+    # Slot flips to discharge with a DSEM-owned 1 A write active:
+    # the guard hands the number back at the 28 A default.
+    hass, entry, coord, snap = _cc_env(current="1", action="discharge")
+    hass.data[DOMAIN] = {
+        f"{DOMAIN}_gcc_owned_{entry.entry_id}": True
+    }
+    assert _cc_run(hass, entry, coord, snap) is None
+    assert float(hass.states.map[CC_NUMBER]) == 28.0
+
+
+def test_charge_current_restores_default_leaving_mode():
+    hass, entry, coord, snap = _cc_env(current="5", mode="shadow")
+    hass.data[DOMAIN] = {
+        f"{DOMAIN}_gcc_owned_{entry.entry_id}": True
+    }
+    assert _cc_run(hass, entry, coord, snap) is None
+    assert float(hass.states.map[CC_NUMBER]) == 28.0
+
+
+def test_charge_current_no_write_without_marker_outside_slot():
+    # Not charge_grid and DSEM never wrote: hands off entirely.
+    hass, entry, coord, snap = _cc_env(action="discharge")
+    assert _cc_run(hass, entry, coord, snap) is None
+    assert hass.services.calls == []
+
+
+def test_charge_current_no_target_when_slot_not_charging():
+    hass, entry, coord, snap = _cc_env(batt_w=200.0)
+    assert _cc_run(hass, entry, coord, snap) == "cc_no_charge_target"
+    assert hass.services.calls == []
+
+
+def test_charge_current_no_entity_without_prefix():
+    hass = _Hass({})
+    entry = _Entry()
+    coord = _Coordinator("charge_grid")
+    coord.plan.current_slot.battery_power_w = -1000.0
+    coord._entity_prefix = lambda: None
+    assert _cc_run(hass, entry, coord, _snap()) == "cc_no_entity"
+
+
+def test_charge_current_unsafe_data_blocks_write():
+    hass, entry, coord, snap = _cc_env(batt_w=-3000.0)
+    snap = EnergySnapshot(
+        timestamp=datetime.now(timezone.utc),
+        missing_entities=("sensor.x",),
+    )
+    assert _cc_run(hass, entry, coord, snap) == "cc_unsafe_data"
+    assert hass.services.calls == []
+
+
+def test_charge_current_clamps_to_entity_max():
+    # Plans can ask more than the BMS ceiling: the entity's own max
+    # attribute wins (mock states expose no attributes -> 350 A).
+    hass, entry, coord, snap = _cc_env(batt_w=-50000.0)
+    assert _cc_run(hass, entry, coord, snap) == "cc_written:350"

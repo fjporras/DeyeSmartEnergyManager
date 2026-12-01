@@ -25,6 +25,7 @@ from .const import (
     CONF_EV_STATE_ENTITY,
     CONF_EXPORT_PRICE_EUR_KWH,
     CONF_GRID_POWER_ENTITY,
+    CONF_GRID_CHARGE_CURRENT_ENTITY,
     CONF_GRID_CHARGE_SWITCH_ENTITY,
     CONF_HORIZON_HOURS,
     CONF_INFLUX_BUCKET,
@@ -72,6 +73,7 @@ from .const import (
     DEFAULT_EV_POWER_ENTITY,
     DEFAULT_EV_STATE_ENTITY,
     DEFAULT_EXPORT_PRICE_EUR_KWH,
+    DEFAULT_GRID_CHARGE_CURRENT_ENTITY,
     DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
     DEFAULT_GRID_POWER_ENTITY,
     DEFAULT_HORIZON_HOURS,
@@ -313,6 +315,7 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
             CONF_LOAD_PROFILE_QUANTILE: DEFAULT_LOAD_PROFILE_QUANTILE,
             CONF_PV_HEADROOM_ENABLED: DEFAULT_PV_HEADROOM_ENABLED,
             CONF_GRID_CHARGE_SWITCH_ENTITY: DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
+            CONF_GRID_CHARGE_CURRENT_ENTITY: DEFAULT_GRID_CHARGE_CURRENT_ENTITY,
             CONF_PVPC_AUTOMATION_ENTITY: DEFAULT_PVPC_AUTOMATION_ENTITY,
             CONF_PV_RATED_W: DEFAULT_PV_RATED_W,
             **self.config_entry.options,
@@ -339,6 +342,11 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                             CONF_PVPC_AUTOMATION_ENTITY
                         ): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="automation")
+                        ),
+                        vol.Optional(
+                            CONF_GRID_CHARGE_CURRENT_ENTITY
+                        ): selector.EntitySelector(
+                            selector.EntitySelectorConfig(domain="number")
                         ),
                         vol.Optional(
                             CONF_PV_LIMIT_NUMBER_ENTITY
@@ -544,6 +552,10 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                     CONF_GRID_CHARGE_SWITCH_ENTITY: options.get(
                         CONF_GRID_CHARGE_SWITCH_ENTITY,
                         DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
+                    ),
+                    CONF_GRID_CHARGE_CURRENT_ENTITY: options.get(
+                        CONF_GRID_CHARGE_CURRENT_ENTITY,
+                        DEFAULT_GRID_CHARGE_CURRENT_ENTITY,
                     ),
                     CONF_PVPC_AUTOMATION_ENTITY: options.get(
                         CONF_PVPC_AUTOMATION_ENTITY,

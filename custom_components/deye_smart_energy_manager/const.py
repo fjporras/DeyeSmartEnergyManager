@@ -4,7 +4,7 @@ from __future__ import annotations
 DOMAIN = "deye_smart_energy_manager"
 NAME = "Deye Smart Energy Manager"
 MANUFACTURER = "DSEM"
-VERSION = "0.9.12"
+VERSION = "0.9.14"
 
 # ---------------------------------------------------------------------------
 # Config entry data keys (entity_id mappings chosen in the config flow)
@@ -44,6 +44,7 @@ CONF_EXPORT_PRICE_EUR_KWH = "export_price_eur_kwh"
 CONF_MODE = "mode"
 CONF_ENABLE_CONTROL = "enable_control"
 CONF_GRID_CHARGE_SWITCH_ENTITY = "grid_charge_switch_entity"
+CONF_GRID_CHARGE_CURRENT_ENTITY = "grid_charge_current_entity"
 CONF_PVPC_AUTOMATION_ENTITY = "pvpc_automation_entity"
 CONF_PV_LIMIT_NUMBER_ENTITY = "pv_limit_number_entity"
 CONF_PV_RATED_W = "pv_rated_w"
@@ -165,6 +166,21 @@ DEFAULT_GRID_FAULT_ENTITY = "binary_sensor.incidencia_neutro"
 DEFAULT_PV_LIMIT_NUMBER_ENTITY = ""
 # Symo 8.2-3-M nominal AC output — converts the % cap into watts.
 DEFAULT_PV_RATED_W = 8200.0
+
+# Grid-charge current (Deye ``Battery Grid Charging Current`` number).
+# The charge switch only gates permission — the inverter then charges
+# at this fixed current, so a slot asking for a ~50 W reserve top-up
+# still pulled ~1.4 kW at the default 28 A (live 2026-12-01). The
+# ``charge_current`` guard converts the slot's ``battery_power_w``
+# into amps at the live battery voltage while the slot is
+# ``charge_grid`` and restores the default when it no longer owns the
+# value. Autodetected from the entity prefix; this option overrides.
+DEFAULT_GRID_CHARGE_CURRENT_ENTITY = ""
+# Restored current when control leaves ``charge_grid`` or deactivates.
+DEFAULT_GRID_CHARGE_CURRENT_A = 28.0
+# Fallback battery voltage for the W→A conversion when the voltage
+# sensor is missing.
+DEFAULT_BATT_NOMINAL_V = 53.0
 
 # ---------------------------------------------------------------------------
 # Parameter defaults (see docs/CONFIGURATION.md)
