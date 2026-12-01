@@ -161,8 +161,13 @@ en vivo 30-11: L2 subió a 245 V y el cargador VE cortó el CP por
 protección de tierra). En isla el inversor genera neutro propio y
 la instalación queda aislada del fallo. El override gana al latch
 de SOC pero respeta el suelo duro `low_soc` y la guarda de corte
-general (`og_grid_down`). Al apagarse el sensor vuelve la lógica
-del plan.
+general (`og_grid_down`). Como el sensor solo puede medir el
+descompensado con la casa conectada a red — al aislarla el Smart
+Meter ve la salida balanceada del inversor y se apaga al instante —
+la isla forzada se **mantiene hasta que el sensor lleva OFF
+20 min seguidos**; cada reconexión actúa de sondeo y vuelve a
+detectar un fallo persistente en ~1 min (sin esta retención la
+noche del 1-12 produjo ~100 conmutaciones de isla/red).
 
 ---
 
@@ -238,7 +243,9 @@ SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
   pendiente, N evaluaciones de 8), `og_written` / `og_rate_limited` /
   `og_low_soc` / `og_soc_hold` (latch SOC: OFF retenido hasta que
   el SOC alcance el "Battery Restart SOC" del inversor) /
-  `og_grid_fault_hold` (isla forzada por incidencia de neutro)…
+  `og_grid_fault_hold` (isla forzada por incidencia de neutro) /
+  `og_grid_fault_clearing` (fallo apagado, retención de 20 min en
+  curso)…
 - Servicio `deye_smart_energy_manager.reoptimize` — fuerza un
   recálculo inmediato del plan (útil tras enchufar el VE, cambiar el
   límite de carga o corregir una previsión).

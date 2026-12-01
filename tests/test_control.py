@@ -336,12 +336,46 @@ def test_grid_fault_forces_island_bypassing_hysteresis():
     assert hass.states.map[SWITCH] == "on"
     # While the fault persists and the switch is on: held status.
     assert _run(hass, entry, coord, snap) == "og_grid_fault_hold"
-    # Fault clears: normal plan hysteresis resumes the exit path.
+    # Fault clears: the island is still held while the clear timer
+    # runs — the sensor goes dark the moment we island, so a clear
+    # reading alone does not prove the grid recovered.
     hass.states.map[fault] = "off"
+    for _ in range(2 * P):
+        assert _run(hass, entry, coord, snap) == "og_grid_fault_clearing"
+    assert hass.states.map[SWITCH] == "on"
+    # Hold elapsed without re-detection: normal plan hysteresis
+    # resumes the exit path.
+    coord._grid_fault_clear_since = (
+        control.dt_util.now()
+        - control.timedelta(seconds=control.GRID_FAULT_CLEAR_HOLD_S + 1)
+    )
     coord._offgrid_last_write = None
     for _ in range(P - 1):
         assert _run(hass, entry, coord, snap).startswith("og_pending:off")
     assert _run(hass, entry, coord, snap) == "og_written:off"
+
+
+def test_grid_fault_redetection_extends_hold():
+    # Fault clears then re-detects before the clear hold expires —
+    # the persistent-fault probe cycle seen live: the hold restarts
+    # and the island never drops in between.
+    hass, entry, coord, snap = _env(
+        switch="on", action="charge_grid", soc=60.0
+    )
+    fault = "binary_sensor.test_neutral_fault"
+    coord.conf = {CONF_GRID_FAULT_ENTITY: fault}
+    hass.states.map[fault] = "on"
+    assert _run(hass, entry, coord, snap) == "og_grid_fault_hold"
+    hass.states.map[fault] = "off"
+    assert _run(hass, entry, coord, snap) == "og_grid_fault_clearing"
+    # Re-detected mid-hold: the clear timer resets, island held.
+    hass.states.map[fault] = "on"
+    assert _run(hass, entry, coord, snap) == "og_grid_fault_hold"
+    assert coord._grid_fault_clear_since is None
+    hass.states.map[fault] = "off"
+    assert _run(hass, entry, coord, snap) == "og_grid_fault_clearing"
+    assert hass.states.map[SWITCH] == "on"
+    assert hass.services.calls == []
 
 
 def test_grid_fault_overrides_soc_latch():

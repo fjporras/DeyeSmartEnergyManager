@@ -106,6 +106,18 @@ OFFGRID_MIN_SOC_PCT = 12.0  # never force discharge below physical floor
 # the SOC floor bypasses it together with the write rate limit.
 OFFGRID_WRITE_PERSIST_EVALS = 8
 
+# Grid-fault hold: the neutral-incident sensor can only measure the
+# unbalance while the house is grid-connected — the moment the guard
+# islands the house the Smart Meter sees the inverter's own balanced
+# output and the sensor clears within seconds. Releasing control as
+# soon as it clears produces a self-probing limit cycle (seen live
+# 2026-12-01: ~100 island/grid commutations in one night, ~1 min on
+# the faulty grid + ~9 min islanded each cycle). The forced ON is
+# therefore held until the fault entity has read OFF continuously
+# for GRID_FAULT_CLEAR_HOLD_S; each reconnect then acts as a probe
+# that re-detects a persistent fault within ~1 min.
+GRID_FAULT_CLEAR_HOLD_S = 1200
+
 
 async def async_apply_control(
     hass: HomeAssistant,
@@ -459,6 +471,8 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
         coordinator._offgrid_pending_want = None
         coordinator._offgrid_pending_count = 0
         coordinator._offgrid_soc_latch = False
+        coordinator._grid_fault_seen = False
+        coordinator._grid_fault_clear_since = None
         # Restore a DSEM-owned ON state when control is no longer active.
         if entity_id and store.pop(marker, False):
             state = hass.states.get(entity_id)
@@ -544,8 +558,25 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     if fault_entity:
         fs = hass.states.get(fault_entity)
         grid_fault = fs is not None and fs.state == "on"
+    fault_hold = False
     if grid_fault:
+        coordinator._grid_fault_seen = True
+        coordinator._grid_fault_clear_since = None
         want_on = True
+    elif getattr(coordinator, "_grid_fault_seen", False):
+        # Sensor cleared — hold the island until it has stayed clear
+        # for GRID_FAULT_CLEAR_HOLD_S (the sensor goes dark the moment
+        # we island, so clearing alone proves nothing about the grid).
+        clear_since = getattr(coordinator, "_grid_fault_clear_since", None)
+        if clear_since is None:
+            clear_since = now
+            coordinator._grid_fault_clear_since = now
+        if (now - clear_since).total_seconds() < GRID_FAULT_CLEAR_HOLD_S:
+            fault_hold = True
+            want_on = True
+        else:
+            coordinator._grid_fault_seen = False
+            coordinator._grid_fault_clear_since = None
 
     if want_on:
         # Do not fight the outage automation: if the grid voltage is
@@ -576,7 +607,11 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
             return "og_low_soc"
         if soc_latch:
             return "og_soc_hold"
-        return "og_grid_fault_hold" if grid_fault else f"og_ok:{want}"
+        if grid_fault:
+            return "og_grid_fault_hold"
+        if fault_hold:
+            return "og_grid_fault_clearing"
+        return f"og_ok:{want}"
 
     # Persistence hysteresis: the slot-0 action can flap around the
     # SOC reserve boundary (discharge <-> charge_grid/import), which
@@ -594,7 +629,7 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     bypass = (
         state.state == "on" and not want_on and (low_soc or soc_latch)
     ) or (
-        state.state == "off" and want_on and grid_fault
+        state.state == "off" and want_on and (grid_fault or fault_hold)
     )
     if bypass:
         coordinator._offgrid_pending_want = None
