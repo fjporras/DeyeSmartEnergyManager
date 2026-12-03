@@ -10,6 +10,7 @@ from dsem.const import (
     CONF_ENABLE_CONTROL,
     CONF_GRID_FAULT_ENTITY,
     CONF_RESERVE_SOC_PCT,
+    CONF_SOC_MAX_PCT,
     DOMAIN,
 )
 from dsem.model import EnergySnapshot
@@ -731,3 +732,103 @@ def test_charge_current_fails_open_without_limiter_entities():
     # value — the inverter's internal import limit still applies.
     hass, entry, coord, snap = _cc_env(batt_w=-3000.0)
     assert _cc_run(hass, entry, coord, snap) == "cc_written:56"
+
+
+# ---------------------------------------------------------------------------
+# gen_cutoff guard (Deye-side autonomous GEN relay cutoff, Plan B)
+# ---------------------------------------------------------------------------
+
+GC_SWITCH = f"switch.{PREFIX}_microinverter_export_cut_off"
+GC_SOC_OFF = f"number.{PREFIX}_smartload_off"
+GC_SOC_ON = f"number.{PREFIX}_smartload_on"
+
+
+def _gc_env(
+    cutoff="off",
+    soc_off="100",
+    soc_on="95",
+    mode="auto",
+):
+    states = {}
+    if cutoff is not None:
+        states[GC_SWITCH] = cutoff
+    if soc_off is not None:
+        states[GC_SOC_OFF] = soc_off
+    if soc_on is not None:
+        states[GC_SOC_ON] = soc_on
+    hass = _Hass(states)
+    return hass, _Entry(), _Coordinator("import", mode=mode)
+
+
+def _gc_run(hass, entry, coord):
+    return asyncio.run(
+        control._gen_cutoff_guard(hass, entry, coord)
+    )
+
+
+def test_gen_cutoff_arms_switch_and_soc_thresholds():
+    # One write per cycle, first mismatch wins: switch, then OFF
+    # threshold (soc_max default 95), then ON (85 for hysteresis).
+    hass, entry, coord = _gc_env()
+    assert _gc_run(hass, entry, coord) == f"gc_written:{GC_SWITCH}"
+    assert hass.states.map[GC_SWITCH] == "on"
+    coord._control_last_write = None
+    assert _gc_run(hass, entry, coord) == f"gc_written:{GC_SOC_OFF}"
+    assert float(hass.states.map[GC_SOC_OFF]) == 95.0
+    coord._control_last_write = None
+    assert _gc_run(hass, entry, coord) == f"gc_written:{GC_SOC_ON}"
+    assert float(hass.states.map[GC_SOC_ON]) == 85.0
+    coord._control_last_write = None
+    assert _gc_run(hass, entry, coord) == "gc_ok"
+
+
+def test_gen_cutoff_respects_soc_max_option():
+    hass, entry, coord = _gc_env(soc_off="100", soc_on="100")
+    entry.options[CONF_SOC_MAX_PCT] = 90.0
+    hass.states.map[GC_SWITCH] = "on"
+    assert _gc_run(hass, entry, coord) == f"gc_written:{GC_SOC_OFF}"
+    assert float(hass.states.map[GC_SOC_OFF]) == 90.0
+    coord._control_last_write = None
+    assert _gc_run(hass, entry, coord) == f"gc_written:{GC_SOC_ON}"
+    assert float(hass.states.map[GC_SOC_ON]) == 80.0
+
+
+def test_gen_cutoff_ok_when_all_targets_met():
+    hass, entry, coord = _gc_env(
+        cutoff="on", soc_off="95", soc_on="85"
+    )
+    assert _gc_run(hass, entry, coord) == "gc_ok"
+    assert hass.services.calls == []
+
+
+def test_gen_cutoff_auto_export_releases_cutoff():
+    # Selling GEN surplus needs the input unrestricted: the switch
+    # is forced off; SOC thresholds are left alone (inert while off).
+    hass, entry, coord = _gc_env(cutoff="on", mode="auto_export")
+    assert _gc_run(hass, entry, coord) == f"gc_written:{GC_SWITCH}"
+    assert hass.states.map[GC_SWITCH] == "off"
+    assert hass.states.map[GC_SOC_OFF] == "100"
+    assert hass.states.map[GC_SOC_ON] == "95"
+    coord._control_last_write = None
+    assert _gc_run(hass, entry, coord) == "gc_ok"
+
+
+def test_gen_cutoff_inactive_in_non_executor_mode():
+    hass, entry, coord = _gc_env(mode="shadow")
+    assert _gc_run(hass, entry, coord) is None
+    assert hass.services.calls == []
+
+
+def test_gen_cutoff_unavailable_entities():
+    hass, entry, coord = _gc_env(
+        cutoff=None, soc_off=None, soc_on=None
+    )
+    assert _gc_run(hass, entry, coord) == "gc_unavailable"
+    assert hass.services.calls == []
+
+
+def test_gen_cutoff_disabled_control_never_writes():
+    hass, entry, coord = _gc_env()
+    entry.options[CONF_ENABLE_CONTROL] = False
+    assert _gc_run(hass, entry, coord) is None
+    assert hass.services.calls == []

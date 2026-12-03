@@ -18,6 +18,12 @@ Writable surface (all gated by mode + ``enable_control``):
     produces more than load + battery can absorb — the on-grid
     proportional curtailment the GEN relay cannot do. ``auto_export``
     restores 100 %.
+  * ``gen_cutoff`` guard — the Deye-side autonomous backstop for PV
+    curtailment: arms ``microinverter_export_cut_off`` and the GEN
+    input SOC thresholds (``smartload_off``/``smartload_on``, which in
+    ``Microinverter`` io_mode act as "Micro Inv Input OFF/ON") so the
+    inverter itself opens the GEN relay when the battery is full.
+    ``auto_export`` releases the cut-off so surplus may be sold.
   * ``charge_current`` guard — converts the current ``charge_grid``
     slot's ``battery_power_w`` into amps at the live battery voltage
     and writes ``battery_grid_charging_current``, so a ~50 W reserve
@@ -62,6 +68,7 @@ from .const import (
     CONF_PV_LIMIT_NUMBER_ENTITY,
     CONF_PV_RATED_W,
     CONF_RESERVE_SOC_PCT,
+    CONF_SOC_MAX_PCT,
     CONTROL_MODES,
     DEFAULT_BATT_NOMINAL_V,
     DEFAULT_GRID_CHARGE_CURRENT_A,
@@ -69,6 +76,7 @@ from .const import (
     DEFAULT_PV_RATED_W,
     DEFAULT_PVPC_AUTOMATION_ENTITY,
     DEFAULT_RESERVE_SOC_PCT,
+    DEFAULT_SOC_MAX_PCT,
     MODE_AUTO_EXPORT,
     DOMAIN,
 )
@@ -152,6 +160,15 @@ PV_CURTAIL_GAIN = 1.2           # W->% conversion gain
 PV_CURTAIL_MAX_STEP_PCT = 25.0  # bounded adjustment per evaluation
 PV_CURTAIL_MIN_PCT = 0.0        # <10 % may force the Fronius to standby
 PV_CURTAIL_MIN_INTERVAL_S = 55  # at most one write per coordinator cycle
+
+# GEN-port autonomous cutoff (the Deye-side Plan B backstop): with
+# ``microinverter_export_cut_off`` armed, the inverter disconnects the
+# GEN input — and the AC-coupled inverter stops with it — once battery
+# SOC reaches the "Micro Inv Input OFF" threshold. ``smartload_off`` /
+# ``smartload_on`` double as those OFF/ON SOC thresholds while
+# ``io_mode`` is ``Microinverter``; ON sits this many points below OFF
+# for reconnection hysteresis.
+GEN_CUTOFF_SOC_HYST_PCT = 10.0
 
 # Charge-current controller (Deye ``Battery Grid Charging Current``
 # number). The switch write only opens the tap — the inverter then
@@ -668,6 +685,100 @@ async def _pv_curtail_guard(
         )
         return "pc_write_failed_backoff"
     return "pc_write_failed"
+
+
+async def async_apply_gen_cutoff_guard(
+    hass: HomeAssistant, entry, coordinator
+) -> str | None:
+    """Arm the inverter's own GEN-port cutoff as zero-export backstop.
+
+    Declarative like ``zero_export_guard``: every executor mode except
+    ``auto_export`` keeps ``microinverter_export_cut_off`` ON plus the
+    "Micro Inv Input" SOC thresholds (``smartload_off`` =
+    ``soc_max_pct``, ``smartload_on`` = 10 points lower), so the Deye
+    itself opens the GEN relay when the battery is full — the Fronius
+    loses its grid reference and stops even if the SunSpec curtailment
+    path is unavailable or ignored. ``auto_export`` releases the
+    cut-off so GEN surplus may be sold. Degrades to ``gc_*`` status
+    codes; never raises.
+    """
+    try:
+        return await _gen_cutoff_guard(hass, entry, coordinator)
+    except Exception as err:  # noqa: BLE001 - control must never break updates
+        _LOGGER.warning("DSEM gen-cutoff guard error: %s", err)
+        return "gc_error"
+
+
+async def _gen_cutoff_guard(
+    hass: HomeAssistant, entry, coordinator
+) -> str | None:
+    if not entry.options.get(CONF_ENABLE_CONTROL, False):
+        return None
+    if coordinator.mode not in CONTROL_MODES:
+        return None
+    now = dt_util.now()
+    ready_at = getattr(coordinator, "_control_ready_at", None)
+    if ready_at and now < ready_at:
+        return "gc_startup_grace"
+    backoff = getattr(coordinator, "_control_backoff_until", None)
+    if backoff and now < backoff:
+        return "gc_backoff"
+    prefix = coordinator._entity_prefix()
+    if not prefix:
+        return "gc_no_prefix"
+
+    cutoff_switch = f"switch.{prefix}_microinverter_export_cut_off"
+    if coordinator.mode == MODE_AUTO_EXPORT:
+        # Selling GEN surplus needs the input unrestricted.
+        targets = (
+            (cutoff_switch, "off", "switch", "turn_off", {}),
+        )
+    else:
+        soc_off = float(
+            entry.options.get(CONF_SOC_MAX_PCT, DEFAULT_SOC_MAX_PCT)
+        )
+        soc_on = max(0.0, soc_off - GEN_CUTOFF_SOC_HYST_PCT)
+        targets = (
+            (cutoff_switch, "on", "switch", "turn_on", {}),
+            (
+                f"number.{prefix}_smartload_off",
+                soc_off,
+                "number", "set_value",
+                {"value": soc_off},
+            ),
+            (
+                f"number.{prefix}_smartload_on",
+                soc_on,
+                "number", "set_value",
+                {"value": soc_on},
+            ),
+        )
+    saw_unavailable = False
+    for entity_id, want, domain, service, extra in targets:
+        state = hass.states.get(entity_id)
+        if state is None or state.state.lower() in _UNAVAIL:
+            saw_unavailable = True
+            continue
+        if _state_matches(state.state, want):
+            continue
+        last_write = getattr(coordinator, "_control_last_write", None)
+        if last_write and (now - last_write).total_seconds() \
+                < CONTROL_MIN_INTERVAL_S:
+            return "gc_rate_limited"
+        ok = await _write_entity_and_verify(
+            hass, entity_id, domain, service,
+            {"entity_id": entity_id, **extra}, want,
+        )
+        coordinator._control_last_write = now
+        if ok:
+            _LOGGER.info(
+                "DSEM gen-cutoff: %s -> %s", entity_id, want
+            )
+            return f"gc_written:{entity_id}"
+        return "gc_write_failed"
+    if saw_unavailable:
+        return "gc_unavailable"
+    return "gc_ok"
 
 
 def _gcc_entity(hass: HomeAssistant, entry, coordinator) -> str | None:
