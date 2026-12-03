@@ -22,8 +22,9 @@ RESTART = f"number.{PREFIX}_battery_restart_soc"
 
 
 class _State:
-    def __init__(self, state):
+    def __init__(self, state, entity_id=""):
         self.state = state
+        self.entity_id = entity_id
         self.attributes = {}
 
 
@@ -33,11 +34,11 @@ class _States:
 
     def get(self, entity_id):
         value = self.map.get(entity_id)
-        return None if value is None else _State(value)
+        return None if value is None else _State(value, entity_id)
 
     def async_all(self, domain=None):
         return [
-            _State(v)
+            _State(v, k)
             for k, v in self.map.items()
             if domain is None or k.startswith(f"{domain}.")
         ]
@@ -528,6 +529,36 @@ def test_pv_curtail_no_signal_when_ct_missing():
     )
     assert _pv_run(hass, entry, coord, snap) == "pc_no_signal"
     assert hass.services.calls == []
+
+
+PV_ENABLE = (
+    "switch.cuarto_instalaciones_froniussymo_8_2_3_m_1_"
+    "limitacion_de_potencia_de_ca"
+)
+
+
+def test_pv_curtail_rearms_enable_switch_after_nightly_reset():
+    # Live 2026-12-03: the Symo resets WMaxLim_Ena on night shutdown —
+    # the guard sat at a 0 % cap while 2.7 kW exported because the
+    # enable bit was inert. Re-arm it every cycle, even when the
+    # number itself needs no write.
+    hass, entry, coord, snap = _pv_env(limit="0", grid_w=-2700.0)
+    hass.states.map[PV_ENABLE] = "off"
+    assert _pv_run(hass, entry, coord, snap) == "pc_ok:0"
+    assert hass.states.map[PV_ENABLE] == "on"
+    marker = f"{DOMAIN}_pvcurtail_owned_{entry.entry_id}"
+    assert hass.data[DOMAIN][marker] is True
+
+
+def test_pv_curtail_restore_also_disables_enable_switch():
+    hass, entry, coord, snap = _pv_env(limit="35", mode="shadow")
+    hass.states.map[PV_ENABLE] = "on"
+    hass.data[DOMAIN] = {
+        f"{DOMAIN}_pvcurtail_owned_{entry.entry_id}": True
+    }
+    assert _pv_run(hass, entry, coord, snap) is None
+    assert hass.states.map[PV_NUMBER] == "100"
+    assert hass.states.map[PV_ENABLE] == "off"
 
 
 # ---------------------------------------------------------------------------

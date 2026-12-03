@@ -503,6 +503,25 @@ def _pv_limit_entity(hass: HomeAssistant, entry) -> str | None:
     return candidates[0] if candidates else None
 
 
+def _pv_enable_entity(hass: HomeAssistant) -> str | None:
+    """Resolve the companion ``AC power limiting`` switch (WMaxLim_Ena).
+
+    The Symo resets the enable bit to 0 every night when the inverter
+    powers down — the % cap is inert without it, so the guard re-arms
+    it each cycle. On a non-hybrid Symo the only ``switch`` on the
+    ``fronius`` platform is this one.
+    """
+    candidates = [
+        state.entity_id
+        for state in hass.states.async_all("switch")
+        if "fronius" in state.entity_id
+    ]
+    for entity_id in candidates:
+        if "limit" in entity_id:
+            return entity_id
+    return candidates[0] if len(candidates) == 1 else None
+
+
 async def async_apply_pv_curtail_guard(
     hass: HomeAssistant,
     entry,
@@ -515,9 +534,11 @@ async def async_apply_pv_curtail_guard(
     sale is allowed). A bounded P-controller moves the SunSpec
     ``AC power limit`` so the AC-coupled inverter produces at most what
     load + battery can absorb: ``grid_power_w`` (external CTs,
-    +import/−export) is held at ~+20 W. Degrades to ``pc_*`` status
-    codes; a DSEM-owned cap is restored to 100 % whenever control is
-    not active. Never raises.
+    +import/−export) is held at ~+20 W. The companion ``AC power
+    limiting`` switch (WMaxLim_Ena) is re-armed each cycle because the
+    inverter resets it on nightly shutdown. Degrades to ``pc_*``
+    status codes; a DSEM-owned cap is restored to 100 % and the
+    enable switch off whenever control is not active. Never raises.
     """
     try:
         return await _pv_curtail_guard(hass, entry, coordinator, snapshot)
@@ -554,6 +575,14 @@ async def _pv_curtail_guard(
                         )
                 except (TypeError, ValueError):
                     pass
+            enable_id = _pv_enable_entity(hass)
+            if enable_id:
+                ena = hass.states.get(enable_id)
+                if ena is not None and ena.state.lower() == "on":
+                    await _write_entity_and_verify(
+                        hass, enable_id, "switch", "turn_off",
+                        {"entity_id": enable_id}, "off",
+                    )
         return None
 
     if entity_id is None:
@@ -575,6 +604,23 @@ async def _pv_curtail_guard(
         current = float(state.state)
     except (TypeError, ValueError):
         return "pc_bad_state"
+
+    # The inverter resets WMaxLim_Ena to 0 on every nightly shutdown —
+    # without it the % cap is inert (live 2026-12-03: 0 % cap yet
+    # 4,9 kW and −2,7 kW export). Re-arm each cycle; idempotent.
+    enable_id = _pv_enable_entity(hass)
+    if enable_id:
+        ena = hass.states.get(enable_id)
+        if ena is not None and ena.state.lower() == "off":
+            ok = await _write_entity_and_verify(
+                hass, enable_id, "switch", "turn_on",
+                {"entity_id": enable_id}, "on",
+            )
+            _LOGGER.info(
+                "DSEM pv-curtail: re-armed %s (ok=%s)", enable_id, ok
+            )
+            if ok:
+                store[marker] = True
 
     error = grid_w - PV_CURTAIL_TARGET_W
     if abs(error) <= PV_CURTAIL_DEADBAND_W:
