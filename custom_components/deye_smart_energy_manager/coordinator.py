@@ -692,7 +692,7 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
         if pc_state:
             self.plan_meta["pv_curtail"] = pc_state
         gc_state = await async_apply_gen_cutoff_guard(
-            self.hass, self._entry, self
+            self.hass, self._entry, self, snapshot
         )
         if gc_state:
             self.plan_meta["gen_cutoff"] = gc_state
