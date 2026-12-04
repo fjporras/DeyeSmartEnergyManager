@@ -770,13 +770,26 @@ def _gc_run(hass, entry, coord, snap):
     )
 
 
-def test_gen_cutoff_arms_switch_and_soc_thresholds_at_high_soc():
-    # SOC 99 >= 95-4 (arm): the armed switch leads, one write per
-    # cycle, then the OFF/ON SOC thresholds land.
+def test_gen_cutoff_always_disarms_switch():
+    # Live 2026-12-04: the armed cut-off opened the GEN relay twice
+    # (SOC 57 transient, then SOC 95 right after arming) and never
+    # reclosed — it is a manual emergency kill only. Any SOC, any
+    # executor mode: the guard keeps the switch off.
+    for batt_soc in (57.0, 89.0, 95.0, 99.0):
+        hass, entry, coord, snap = _gc_env(
+            cutoff="on", batt_soc=batt_soc
+        )
+        assert _gc_run(hass, entry, coord, snap) == (
+            f"gc_written:{GC_SWITCH}"
+        )
+        assert hass.states.map[GC_SWITCH] == "off"
+
+
+def test_gen_cutoff_enforces_soc_thresholds():
+    # The smartload OFF/ON params (Micro Inv Input SOC window) are
+    # still maintained — they govern reconnect if the switch is ever
+    # used manually.
     hass, entry, coord, snap = _gc_env(soc_off="100", soc_on="90")
-    assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SWITCH}"
-    assert hass.states.map[GC_SWITCH] == "on"
-    coord._control_last_write = None
     assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SOC_OFF}"
     assert float(hass.states.map[GC_SOC_OFF]) == 95.0
     coord._control_last_write = None
@@ -786,37 +799,9 @@ def test_gen_cutoff_arms_switch_and_soc_thresholds_at_high_soc():
     assert _gc_run(hass, entry, coord, snap) == "gc_ok"
 
 
-def test_gen_cutoff_disarms_at_low_soc():
-    # Live 2026-12-04 lesson: armed at SOC 57 the Deye opened the GEN
-    # relay on a transient and the Fronius died until manual recovery.
-    # SOC <= 91 forces disarm even if the switch was on.
-    hass, entry, coord, snap = _gc_env(cutoff="on", batt_soc=57.0)
-    assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SWITCH}"
-    assert hass.states.map[GC_SWITCH] == "off"
-    # Thresholds still enforced on later cycles.
-    hass.states.map[GC_SOC_OFF] = "80"
-    coord._control_last_write = None
-    assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SOC_OFF}"
-
-
-def test_gen_cutoff_hysteresis_band_keeps_state():
-    # 87 < SOC 89 < 91 (defaults): no switch write either way — the
-    # Deye's own reconnect logic handles the band.
-    for cutoff in ("on", "off"):
-        hass, entry, coord, snap = _gc_env(
-            cutoff=cutoff, batt_soc=89.0
-        )
-        assert _gc_run(hass, entry, coord, snap) == "gc_ok"
-        assert hass.services.calls == []
-        assert hass.states.map[GC_SWITCH] == cutoff
-
-
 def test_gen_cutoff_respects_soc_max_option():
-    hass, entry, coord, snap = _gc_env(
-        soc_off="100", soc_on="100", batt_soc=99.0
-    )
+    hass, entry, coord, snap = _gc_env(soc_off="100", soc_on="100")
     entry.options[CONF_SOC_MAX_PCT] = 90.0
-    hass.states.map[GC_SWITCH] = "on"
     assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SOC_OFF}"
     assert float(hass.states.map[GC_SOC_OFF]) == 90.0
     coord._control_last_write = None
@@ -824,9 +809,9 @@ def test_gen_cutoff_respects_soc_max_option():
     assert float(hass.states.map[GC_SOC_ON]) == 80.0
 
 
-def test_gen_cutoff_auto_export_releases_cutoff():
-    # Selling GEN surplus needs the input unrestricted: the switch
-    # is forced off; SOC thresholds are left alone (inert while off).
+def test_gen_cutoff_auto_export_also_disarms():
+    # The switch stays off in every mode; the SOC numbers are simply
+    # not part of the auto_export target set (inert while off).
     hass, entry, coord, snap = _gc_env(cutoff="on", mode="auto_export")
     assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SWITCH}"
     assert hass.states.map[GC_SWITCH] == "off"
@@ -834,12 +819,6 @@ def test_gen_cutoff_auto_export_releases_cutoff():
     assert hass.states.map[GC_SOC_ON] == "85"
     coord._control_last_write = None
     assert _gc_run(hass, entry, coord, snap) == "gc_ok"
-
-
-def test_gen_cutoff_unknown_soc_releases_cutoff():
-    hass, entry, coord, snap = _gc_env(cutoff="on", batt_soc=None)
-    assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SWITCH}"
-    assert hass.states.map[GC_SWITCH] == "off"
 
 
 def test_gen_cutoff_inactive_in_non_executor_mode():

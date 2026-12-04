@@ -170,14 +170,14 @@ PV_CURTAIL_MIN_INTERVAL_S = 55  # at most one write per coordinator cycle
 # for reconnection hysteresis.
 GEN_CUTOFF_SOC_HYST_PCT = 10.0
 
-# Live 2026-12-04: armed at SOC 57 %, a transient surplus opened the
-# GEN relay at ~10:02 and it NEVER reclosed on its own — the Fronius
-# powered down (killing the Datamanager and every fronius entity)
-# until the GEN port was cycled by hand. The cut is only meaningful
-# when the battery can no longer absorb, so the switch is armed only
-# while SOC is genuinely high, with a hysteresis band in between.
-GEN_CUTOFF_ARM_DELTA_PCT = 4.0    # arm when SOC >= soc_max - 4
-GEN_CUTOFF_DISARM_DELTA_PCT = 8.0 # disarm when SOC <= soc_max - 8
+# Live 2026-12-04: the armed switch opened the GEN relay TWICE —
+# ~10:02 on a transient at SOC 57 %, ~13:24 right after SOC-armed
+# arming at 95 %. Both times the relay never reclosed on its own and
+# the Fronius powered down (killing the Datamanager + every fronius
+# entity, blinding pv_curtail) until the GEN port was cycled by hand.
+# The mechanism is therefore a MANUAL emergency kill only: the guard
+# keeps it permanently disarmed and the proportional SunSpec cap
+# (pv_curtail) is the sole automated curtailment path.
 
 # Charge-current controller (Deye ``Battery Grid Charging Current``
 # number). The switch write only opens the tap — the inverter then
@@ -699,18 +699,19 @@ async def _pv_curtail_guard(
 async def async_apply_gen_cutoff_guard(
     hass: HomeAssistant, entry, coordinator, snapshot: EnergySnapshot
 ) -> str | None:
-    """Arm the inverter's GEN-port cutoff only at high battery SOC.
+    """Keep the GEN-port export cut-off permanently disarmed.
 
-    Declarative like ``zero_export_guard``, but SOC-gated: the
-    ``microinverter_export_cut_off`` switch is armed ONLY while
-    ``battery_soc_pct >= soc_max_pct - 4`` and released at
-    ``soc_max_pct - 8`` — the armed switch lets the Deye open the GEN
-    relay on a surplus transient, and a low-SOC stranding (observed
-    live 2026-12-04: GEN dead 10+ min at SOC 57) is exactly what the
-    disarm prevents. The "Micro Inv Input" SOC thresholds
-    (``smartload_off``/``smartload_on``) are always enforced so the
-    Deye's own reconnect hysteresis stays configured. ``auto_export``
-    always disarms. Degrades to ``gc_*`` status codes; never raises.
+    Two live strandings on 2026-12-04 proved the armed
+    ``microinverter_export_cut_off`` unusable for automation: it opens
+    the GEN relay on whatever internal condition fires and NEVER
+    recloses on its own — Fronius powered down, Datamanager dead, all
+    fronius entities gone until a manual GEN-port cycle. The guard
+    therefore always writes the switch OFF (it is now a manual
+    emergency kill only; recovery = disarm + toggle
+    ``switch.<prefix>_microinverter``) while still enforcing the
+    ``smartload_off``/``smartload_on`` SOC thresholds. Proportional
+    curtailment is exclusively the ``pv_curtail`` SunSpec path.
+    Degrades to ``gc_*`` status codes; never raises.
     """
     try:
         return await _gen_cutoff_guard(hass, entry, coordinator, snapshot)
@@ -738,20 +739,18 @@ async def _gen_cutoff_guard(
         return "gc_no_prefix"
 
     cutoff_switch = f"switch.{prefix}_microinverter_export_cut_off"
-    soc_off = float(
-        entry.options.get(CONF_SOC_MAX_PCT, DEFAULT_SOC_MAX_PCT)
-    )
-    soc = snapshot.battery_soc_pct
-
-    if coordinator.mode == MODE_AUTO_EXPORT or soc is None:
-        # Selling GEN surplus (or unknown SOC) needs the input
-        # unrestricted — keep the armed cut released.
+    if coordinator.mode == MODE_AUTO_EXPORT:
+        # Selling GEN surplus needs the input unrestricted.
         targets = (
             (cutoff_switch, "off", "switch", "turn_off", {}),
         )
     else:
+        soc_off = float(
+            entry.options.get(CONF_SOC_MAX_PCT, DEFAULT_SOC_MAX_PCT)
+        )
         soc_on = max(0.0, soc_off - GEN_CUTOFF_SOC_HYST_PCT)
-        targets = [
+        targets = (
+            (cutoff_switch, "off", "switch", "turn_off", {}),
             (
                 f"number.{prefix}_smartload_off",
                 soc_off,
@@ -764,17 +763,7 @@ async def _gen_cutoff_guard(
                 "number", "set_value",
                 {"value": soc_on},
             ),
-        ]
-        if soc >= soc_off - GEN_CUTOFF_ARM_DELTA_PCT:
-            targets.insert(
-                0, (cutoff_switch, "on", "switch", "turn_on", {})
-            )
-        elif soc <= soc_off - GEN_CUTOFF_DISARM_DELTA_PCT:
-            targets.insert(
-                0, (cutoff_switch, "off", "switch", "turn_off", {})
-            )
-        # In the hysteresis band the switch keeps whatever it has —
-        # no target row, no write.
+        )
     saw_unavailable = False
     for entity_id, want, domain, service, extra in targets:
         state = hass.states.get(entity_id)
