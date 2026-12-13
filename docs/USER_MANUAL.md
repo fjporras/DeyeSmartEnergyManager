@@ -210,6 +210,14 @@ SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
   a `shadow`/`manual`/`safe` o al quitar `enable_control`.
 - **Al salir:** al volver a un modo de solo lectura, DSEM restaura lo
   que activó (`off_grid` a OFF, la automatización PVPC a su estado).
+- **Suelo de seguridad en modos no ejecutores (`manual`/`shadow`/sin
+  `enable_control`):** aunque ninguna guardia actúe, si `off_grid`
+  está ON con SOC ≤ 20 % DSEM escribe OFF para reconectar la casa a
+  red antes de llegar al `battery_shutdown_soc` del inversor — en
+  `manual` nada liberaría la isla y la casa se quedaría sin suministro
+  al agotarse la reserva (constante `MANUAL_SAFETY_SOC_PCT`, estado
+  `og_safety_release`). Con la red realmente caída la escritura es
+  inocua: el inversor no puede sincronizar con una red muerta.
 
 ## 6. Qué modo elegir
 
@@ -314,16 +322,66 @@ consigna de corriente del cargador
 desactiva desde la tarjeta Cargador (botón «Corriente automática» en la
 sección Ajustes).
 
-### Con red conectada — dinámico
+**Topología verificada (07-12):** el VE cuelga del bus **Load** del Deye
+— su consumo va dentro de `load_power` y de `grid_power` cuando se
+importa. La demanda que ve el contador es `grid_power` a secas (el
+Fronius Smart Meter solo mide el feed de vivienda, un subconjunto del
+bus: no se suma). El consumo no-VE se calcula como
+`max(load_power − potencia aparente del VE, 0)`.
+
+### Con red conectada — tres modos
+
+El comportamiento se elige con **`input_select.cargador_ve_modo`** —
+chips «Modo de carga» en las vistas Cargador de Energy Hub y de la
+tarjeta Garaje:
+
+| Modo | Qué hace |
+|---|---|
+| **Boost** (defecto) | Modo *solar-aware*: el VE puede usar el excedente FV **además** del margen de contrato. |
+| **Manual** | Consigna fijada por el usuario con `input_number.cargador_ve_corriente_manual` (slider 6–16 A en la tarjeta, visible solo en este modo). |
+| **Prioridad batería** | 6 A mientras la batería de casa cargue a más de ~500 W — la FV va primero a la batería; cuando deja de absorber, se comporta como Boost. |
+
+#### Boost — fórmula solar-aware
 
 ```
-I_VE = (Grid Max Import − consumo casa − carga batería − 500 W) / 690 W
-→ se redondea hacia abajo al paso disponible
+I_VE = (Grid Max Import − consumo_noVE − 500 W + potencia FV) / 690 W
+→ paso inferior de la lista, techo 16 A
 ```
 
-El VE tiene **prioridad** sobre la carga de batería: el limitador de §8
-rellena el hueco que la consigna del VE deje libre. Si subes
-`Grid Max Import`, la consigna sube sola.
+- `consumo_noVE` = `max(load_power − VE aparente, 0) +
+  max(−battery_power, 0)` — lo que pide el bus sin contar el coche,
+  **más la carga de batería** si está absorbiendo (corrección 09-12:
+  sin este término la casa+VE+batería superaron los 9 kW de contrato,
+  picos de 13,4 kW en contador).
+- `potencia FV` = `microinverter_power` (≥0): el sol que alimenta el bus
+  se descuenta del presupuesto porque no pasa por el ICP.
+- Por construcción la importación total queda ≤ Grid Max Import − 500 W:
+  si cae el sol o arranca la aerotermia, la consigna baja sola en el
+  siguiente ciclo (~5 s). Con buen sol el VE puede cargar a 13–16 A sin
+  que el contador se acerque al límite — de hecho el OBC del coche
+  topa en ~10 A/fase (~7 kW), así que el techo práctico es ese.
+- El VE y la batería **se reparten el mismo presupuesto**: si la
+  batería está absorbiendo excedente, el paso calculado baja
+  (visto 08-12: batería a −2 kW → objetivo 13 A en lugar de 16).
+- **Histéresis anti-flapping**: la subida de paso exige que el cálculo
+  supere el escalón con ≥0,5 A de margen; las bajadas son inmediatas.
+  Evita el vaivén 16↔13 A cada ~5 s en el borde del escalón (incidente
+  08-12: cientos de escrituras Modbus inútiles).
+
+#### Manual — consigna del usuario
+
+La consigna elegida se encaja al paso disponible y, **siempre**, se
+limita al paso que quepa en el contrato: si la casa sube el consumo y el
+contador se acerca a los 9 kW, la consigna baja sola aunque el slider
+siga arriba. La protección ICP no se desactiva en ningún modo.
+
+#### Prioridad batería
+
+Con la batería cargando a más de ~500 W la consigna cae a **6 A** — la
+FV sobrante va a la batería de casa primero. Al dejar de cargar (o si
+solo hay regulación ±100–300 W), la consigna vuelve a la evaluación de
+Boost. Pensado para días en que prefieres llenar la casa antes que el
+coche.
 
 ### En isla — escalonado por SOC
 
@@ -344,7 +402,28 @@ DSEM respeta), más un margen configurable:
   `battery_low_soc` (35 %) la automatización pulsa Stop para dejar la
   reserva a la casa. No reanuda sola — reanudación manual o por replug.
 - Solo escribe cuando el paso objetivo cambia; se reevalúa con cada
-  lectura de potencia/SOC y cada 2 min por barrido.
+  lectura de potencia/SOC, con cada cambio de modo o de consigna manual
+  y cada 2 min por barrido.
+
+### Nota sobre las lecturas del cargador
+
+Los kW y A por fase que muestra el EVSE son **potencia aparente**
+(V × A), no real — a consignas parciales el OBC trabaja con PF ~0,85
+(5,3 kVA ≈ 4,7 kW reales a 10 A) y a 16 A topea ~10 A/fase (~6,7 kW).
+Además su telemetría **se congela** a menudo — el botón «Actualizar» de
+la tarjeta fuerza el refresco. La medida real del consumo del coche es
+el delta que produce en `load_power`; si el coche está en su límite de
+carga, verás «charging» con consumo real ~0.
+
+> **⚠ No reiniciar el cargador con sesión activa.** El botón *Reset*
+> (`button.de_ev_charger_reset`) reinicia el firmware y borra la consigna
+> al máximo de hardware (~32 A). En isla el coche pide toda esa
+> potencia de golpe y el inversor se va a protección por sobrecarga —
+> corta el bus Load y se apaga todo lo que cuelga de él, incluidos el
+> logger Solarman, el Fronius, el Shelly y el rack de red (incidente
+> 09-12: ~1 h sin telemetría). Si hay que reiniciar el EVSE, primero
+> desenchufa el coche o abre su magnetotérmico. Un Stop→Start
+> (*Parar*→*Iniciar*) suele desbloquear la sesión sin este riesgo.
 
 ### Motivo de parada en el aviso de fin de carga
 

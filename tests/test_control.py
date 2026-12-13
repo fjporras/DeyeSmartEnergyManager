@@ -207,6 +207,58 @@ def test_leaving_executor_restores_owned_on():
     assert hass.states.map[SWITCH] == "off"
 
 
+def test_manual_safety_releases_island_below_floor():
+    # Manual mode: no guard runs, but the battery floor still fires —
+    # an island left on drains to the inverter shutdown SOC and cuts
+    # the whole Load bus. The release must go through regardless.
+    hass = _Hass({SWITCH: "on", VOLTAGE: "230"})
+    entry = _Entry()
+    coord = _Coordinator("discharge", mode="manual")
+    assert (
+        _run(hass, entry, coord, _snap(soc=19.0)) == "og_safety_release"
+    )
+    assert hass.states.map[SWITCH] == "off"
+
+
+def test_manual_safety_fires_in_other_inactive_modes():
+    # The floor is a protection, not plan logic: it must also hold
+    # when control is disabled or the mode is shadow — any path where
+    # no guard would release the island otherwise.
+    for mode in ("manual", "shadow"):
+        hass = _Hass({SWITCH: "on", VOLTAGE: "230"})
+        entry = _Entry()
+        coord = _Coordinator("discharge", mode=mode)
+        assert (
+            _run(hass, entry, coord, _snap(soc=15.0))
+            == "og_safety_release"
+        )
+        assert hass.states.map[SWITCH] == "off"
+    entry = _Entry(enable=False)
+    hass = _Hass({SWITCH: "on", VOLTAGE: "230"})
+    coord = _Coordinator("discharge", mode="manual")
+    assert _run(hass, entry, coord, _snap(soc=15.0)) == "og_safety_release"
+    assert hass.states.map[SWITCH] == "off"
+
+
+def test_manual_safety_ignores_island_above_floor():
+    hass = _Hass({SWITCH: "on", VOLTAGE: "230"})
+    entry = _Entry()
+    coord = _Coordinator("discharge", mode="manual")
+    assert _run(hass, entry, coord, _snap(soc=50.0)) is None
+    assert hass.states.map[SWITCH] == "on"
+    assert hass.services.calls == []
+
+
+def test_manual_safety_needs_soc_data():
+    # Missing SOC telemetry must not trigger writes.
+    hass = _Hass({SWITCH: "on", VOLTAGE: "230"})
+    entry = _Entry()
+    coord = _Coordinator("discharge", mode="manual")
+    assert _run(hass, entry, coord, _snap(soc=None)) is None
+    assert hass.states.map[SWITCH] == "on"
+    assert hass.services.calls == []
+
+
 def test_state_match_resets_pending():
     hass, entry, coord, snap = _env(switch="off", action="discharge")
     for _ in range(3):

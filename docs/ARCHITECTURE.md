@@ -99,6 +99,13 @@ entre escrituras, histéresis, máx. reintentos, modo `safe` ante error persiste
 registro `logbook` de cada orden y su motivo. Protecciones del inversor
 (`*_protection_*`, SOC shutdown/low, tensiones) **jamás** se modifican.
 
+Excepción única a la tabla de modos: la protección de suelo de batería
+(`MANUAL_SAFETY_SOC_PCT` = 20 %) actúa en **todos** los modos, incluidos
+los no ejecutores — si `off_grid` está ON con SOC ≤ 20 % la guardia
+escribe OFF (`og_safety_release`), para que una isla en `manual` no
+drene la batería hasta el shutdown del inversor y corte el bus Load.
+Con la red realmente caída la escritura es inocua.
+
 ## 6. Optimizador (heurístico v1 implementado; LP = backlog)
 
 - **Implementado:** heurístico determinista por intervalos Δt=1 h,

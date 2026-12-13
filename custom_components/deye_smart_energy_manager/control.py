@@ -122,6 +122,15 @@ ZERO_EXPORT_MARGIN_W = 20.0
 # slots, OFF for everything else.
 OFFGRID_MIN_SOC_PCT = 12.0  # never force discharge below physical floor
 
+# Battery floor that fires in EVERY mode, including non-executor ones
+# (manual/shadow/control disabled): with no guard running, an island
+# left ON drains the battery to the inverter shutdown SOC and cuts the
+# whole Load bus — nothing releases the island in manual (verified
+# live 12-12: island kept discharging past the 35 % reserve while in
+# manual). Sits above shutdown SOC so the house takes grid power
+# before the reserve is gone.
+MANUAL_SAFETY_SOC_PCT = 20.0
+
 # Persistence hysteresis (added after the 2026-11-22/23 limit cycle):
 # recomputing the plan every 60 s lets the slot-0 action flap
 # ``discharge`` <-> ``charge_grid``/``import`` while the SOC sits at
@@ -1027,6 +1036,30 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
         coordinator._offgrid_soc_latch = False
         coordinator._grid_fault_seen = False
         coordinator._grid_fault_clear_since = None
+        # Safety floor — fires in EVERY non-executor mode: an island
+        # left ON in manual drains the battery to the inverter
+        # shutdown SOC and blacks out the Load bus. Releasing is safe
+        # even with the grid genuinely down — the inverter cannot
+        # sync to a dead grid anyway, so the write is a no-op there.
+        soc = getattr(snapshot, "battery_soc_pct", None)
+        if entity_id and soc is not None and soc <= MANUAL_SAFETY_SOC_PCT:
+            state = hass.states.get(entity_id)
+            if state is not None and state.state == "on":
+                try:
+                    await hass.services.async_call(
+                        "switch", "turn_off", {"entity_id": entity_id}
+                    )
+                    _LOGGER.warning(
+                        "DSEM off-grid: safety release at SOC %.0f%% "
+                        "(inactive mode)",
+                        soc,
+                    )
+                    store.pop(marker, None)
+                    return "og_safety_release"
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.warning(
+                        "DSEM off-grid safety release failed: %s", err
+                    )
         # Restore a DSEM-owned ON state when control is no longer active.
         if entity_id and store.pop(marker, False):
             state = hass.states.get(entity_id)
