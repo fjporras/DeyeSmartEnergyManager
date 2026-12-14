@@ -15,7 +15,7 @@ Despliegue de la integración `deye_smart_energy_manager` en la instancia
   `/opt/homeassistant` o `/srv/homeassistant`). En este documento:
   `$HA_CONFIG`.
 - Puerta de control **desactivada** por defecto — el despliegue es seguro:
-  tras el reinicio, DSEM arranca en modo `shadow` y `enable_control=false`.
+  tras el reinicio, DSEM arranca en modo `shadow` («Simulación») y `enable_control=false`.
 
 ## 2A. Vía HACS (recomendada — actualizaciones desde la UI)
 

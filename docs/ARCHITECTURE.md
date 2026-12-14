@@ -67,7 +67,7 @@
 
 | Modo | Semántica | Ejecuta órdenes |
 |---|---|---|
-| `shadow` | Optimiza y publica planes; registro completo | ❌ nunca |
+| `shadow` («Simulación» en la UI) | Optimiza y publica planes; registro completo | ❌ nunca |
 | `manual` | Sin acciones automáticas ni recomendaciones activas | ❌ |
 | `safe` | Solo monitoriza; ignora planes no validables | ❌ |
 | `solar_priority` | Optimiza maximizando autoconsumo | ✅ si `enable_control` |

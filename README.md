@@ -15,7 +15,7 @@ SUN-15K-SG05LP3-EU-SM2 y batería SEPLOS (~32 kWh nominales).
   perfil de carga con cuantil+nowcast+VE, guardia zero-export,
   guardia `off_grid` (descarga a carga) y gestión automática del
   conflicto con la automatización PVPC.
-- **Modo por defecto:** `shadow` — el control exige `enable_control`
+- **Modo por defecto:** `shadow` («Simulación» en la UI) — el control exige `enable_control`
   en opciones + modo ejecutor.
 
 ## Instalación (HACS)

@@ -33,7 +33,11 @@ obligatorio: nada escribe en el inversor por accidente.
 
 ## 2. Modos de solo lectura
 
-### `shadow` — Shadow (solo calcula) · **modo por defecto**
+### `shadow` — Simulación (solo calcula) · **modo por defecto**
+
+En la UI el modo aparece como «Simulación»; el valor interno sigue siendo
+`shadow` — es lo que ven las automatizaciones, los logs y el estado del
+select (las condiciones sobre el modo deben usar `shadow`, no «Simulación»).
 
 DSEM hace todo el trabajo excepto actuar: calcula el plan hora a hora,
 publica la acción recomendada y el motivo en los sensores y registra cada
@@ -223,7 +227,7 @@ SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
 
 | Situación | Modo |
 |---|---|
-| Validando la instalación / solo quiero ver el plan | `shadow` |
+| Validando la instalación / solo quiero ver el plan | `shadow` («Simulación») |
 | Uso normal, sin vertido a red | **`auto`** |
 | Quiero vender el excedente solar | `auto_export` |
 | Priorizo ahorro por arbitraje de precio | `economic` |

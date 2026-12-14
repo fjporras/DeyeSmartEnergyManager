@@ -93,7 +93,7 @@ Las series usadas quedan visibles en los atributos de
 
 | Opción | Default | Efecto |
 |---|---|---|
-| `mode` | `shadow` | Modo inicial obligatorio |
+| `mode` | `shadow` | Modo inicial obligatorio («Simulación» en la UI) |
 | `enable_control` | `false` | Habilita modos ejecutores; sin él, `select.dsem_mode` rechaza `auto`/`auto_export`/`economic`/`solar_priority`/`backup`/`target_soc` |
 | `grid_charge_switch_entity` | `switch.deye_…_battery_grid_charging` | Interruptor que escribe el ejecutor (acción `charge_grid` → on; resto → off) |
 | `grid_charge_current_entity` | `number.deye_…_battery_grid_charging_current` | *(opcional)* Corriente de carga desde red: en slots `charge_grid` el ejecutor escribe aquí la potencia del slot convertida a amperios; si se omite se deriva del prefijo del inversor |

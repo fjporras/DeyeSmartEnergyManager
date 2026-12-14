@@ -98,7 +98,7 @@
   "selector": {
     "mode": {
       "options": {
-        "shadow": "Shadow (solo calcula)",
+        "shadow": "Simulación (solo calcula)",
         "manual": "Manual",
         "safe": "Seguro",
         "solar_priority": "Prioridad solar",
@@ -150,7 +150,7 @@
       "mode": {
         "name": "Modo",
         "state": {
-          "shadow": "Shadow",
+          "shadow": "Simulación",
           "manual": "Manual",
           "safe": "Seguro",
           "solar_priority": "Prioridad solar",
