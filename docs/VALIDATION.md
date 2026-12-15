@@ -180,3 +180,43 @@ v0.9.5 (histéresis de persistencia en la guardia `off_grid` — rompe el
 ciclo límite ON/OFF de ~10 min observado 2026-11-22/23: el SOC
 oscilando 41↔42 % hacía parpadear `discharge`↔`charge_grid` y la
 batería revendía a la red lo que acababa de descargar).
+
+## 9. Experimento fase 0 — descarga on-grid vía TOU (15-dic-2026)
+
+**Contexto**: casa en isla manual (`off_grid` ON), FV (Fronius vía puerto
+Gen/microinversor) ~5 kW, SOC 94 %, VE cargando en el nudo común
+aguas arriba del relé. Modo DSEM `manual`.
+
+**Procedimiento**:
+1. `off_grid` → OFF (reconexión). La automatización del EVSE subió la
+   consigna a ~14 A: demanda del nudo saltó a ~8,4 kW; la FV cubría
+   ~4,9 kW y el contador importó **3.537 W**.
+2. `number.*_program_4_soc` 99 → 40 (programa activo, franja 13:00–17:00).
+3. Observación ~2 min → restauración (soc → 99, `off_grid` → ON).
+
+**Resultado** (~60 s tras la escritura):
+
+| Métrica | Antes | Con suelo al 40 % |
+|---|---|---|
+| `battery_power` | 20 W idle | **+2.322 W descargando** (43,75 A) |
+| `grid_power` (contador) | 3.537 W import | **23 W ≈ 0** |
+| `inverter_power` (salida al nudo) | −79 W | +2.242 W |
+
+A los 2 min, con la demanda reducida (~5,4 kW), la batería **moduló
+solta a 451 W** manteniendo `grid_power` = 12 W — el lazo Zero Export
+To CT regula la descarga en tiempo real; ni vertido ni importación.
+
+**Conclusiones**:
+- ✅ La descarga on-grid **alcanza el nudo común** — la referencia de
+  demanda son los CTs externos (VE incluido), no solo el puerto Load.
+  Resuelve la pregunta clave de `DESIGN_ONGRID_DISCHARGE_TOU.md` §10.1.
+- ✅ `program_soc` funciona como suelo operable en vivo: al bajarlo por
+  debajo del SOC actual el inversor descarga hasta cubrir la demanda
+  del nudo, limitado por `program_N_power`.
+- ✅ Zero Export To CT recorta la descarga para no verter — el contador
+  quedó en ~10–25 W de import residual.
+- ⚠️ La descarga vía TOU **sí es gobernable por firmware**: el mito
+  "solo `off_grid` descarga" era la tabla TOU con suelos al 99 %, no
+  una limitación del inversor.
+- El modelo nodo-común queda validado para v0.10.0 (guardia
+  `tou_discharge` ya implementada sobre esta superficie).

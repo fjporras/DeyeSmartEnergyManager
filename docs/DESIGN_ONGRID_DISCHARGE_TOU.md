@@ -179,7 +179,7 @@ El VE deja de vivir en `load_power`:
 
 | Fase | Contenido | Criterio de salida |
 |---|---|---|
-| 0 | **Experimento controlado** (pendiente): bajar `program_soc` de una franja a ~40 % durante una carga real del VE → confirmar que la batería empuja al nudo y CTs ≈ 0, sin vertido | Medido y documentado en VALIDATION.md |
+| 0 | ✅ **Verificado 15-12-2026**: `program_soc` 99→40 en la franja activa con el VE cargando → batería descargó 2,3 kW al nudo, contador 3.537 W → 23 W, sin vertido; modulación en tiempo real. Ver VALIDATION.md §9 | ✅ Hecho |
 | 1 | ✅ **Implementado en v0.10.0** (sin validación live previa — decisión del usuario): `tou.py` + executor `tou_discharge` escritura verificada; guardia off_grid reperfilada; modelo VE→dominio CT | Tests unitarios + live en `shadow` (plan publicado, sin escritura) |
 | 2 | Activación en `auto` supervisada 1 semana; métricas: import/export ≈ 0, SOC sigue trayectoria, sin flap de tabla | Validación datos |
 | 3 | Re-derivar automatización EVSE + forecast ev_boost; docs + AGENTS.md | Cierre del cambio de dominio VE |
