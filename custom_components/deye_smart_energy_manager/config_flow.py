@@ -57,6 +57,7 @@ from .const import (
     CONF_PV_PEAK_TOMORROW_ENTITY,
     CONF_PV_POWER_ENTITY,
     CONF_PV_RATED_W,
+    CONF_BACKUP_RESERVE_PCT,
     CONF_RESERVE_SOC_PCT,
     CONF_SOC_MAX_PCT,
     CONF_SOC_MIN_PCT,
@@ -100,6 +101,7 @@ from .const import (
     DEFAULT_PV_PEAK_TOMORROW_ENTITY,
     DEFAULT_PV_POWER_ENTITY,
     DEFAULT_PV_RATED_W,
+    DEFAULT_BACKUP_RESERVE_PCT,
     DEFAULT_RESERVE_SOC_PCT,
     DEFAULT_SOC_MAX_PCT,
     DEFAULT_SOC_MIN_PCT,
@@ -409,6 +411,15 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                                 unit_of_measurement="%",
                             )
                         ),
+                        vol.Required(CONF_BACKUP_RESERVE_PCT): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=0,
+                                max=100,
+                                step=1,
+                                mode=selector.NumberSelectorMode.BOX,
+                                unit_of_measurement="%",
+                            )
+                        ),
                         vol.Required(CONF_MAX_CHARGE_W): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=0,
@@ -577,6 +588,9 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                     CONF_SOC_MAX_PCT: options.get(CONF_SOC_MAX_PCT, DEFAULT_SOC_MAX_PCT),
                     CONF_RESERVE_SOC_PCT: options.get(
                         CONF_RESERVE_SOC_PCT, DEFAULT_RESERVE_SOC_PCT
+                    ),
+                    CONF_BACKUP_RESERVE_PCT: options.get(
+                        CONF_BACKUP_RESERVE_PCT, DEFAULT_BACKUP_RESERVE_PCT
                     ),
                     CONF_MAX_CHARGE_W: options.get(
                         CONF_MAX_CHARGE_W, DEFAULT_MAX_CHARGE_W

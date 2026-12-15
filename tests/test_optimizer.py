@@ -512,6 +512,29 @@ def test_economic_precharges_for_marginal_deficits():
     assert cheap_hours and all(h <= 11 for h in cheap_hours)
 
 
+def test_backup_reserve_floor_limits_discharge():
+    """Elevated reserve (backup mode wiring): only the margin above the
+    floor is optimizable — the guard recharges to the floor and no
+    discharge slot ends below it."""
+    bat = BatteryParams(
+        **{**BAT.__dict__, "reserve_pct": 80.0}
+    )
+    plan = optimize(
+        _inp(_arbitrage_prices(), [0.0] * 24, [2.0] * 24, bat=bat)
+    )
+    # First hour: SOC 50 < floor 80 -> the guard buys grid energy to
+    # climb back to the reserve.
+    assert plan.slots[0].reason == "soc_reserve_charge"
+    # From then on the floor holds and nothing discharges below it.
+    assert all(
+        s.soc_end_pct >= 80.0 - 0.2 for s in plan.slots[1:]
+    )
+    assert not any(
+        s.action == model.ACTION_DISCHARGE and s.soc_end_pct < 80.0
+        for s in plan.slots
+    )
+
+
 def test_economic_default_is_cost_strategy():
     """Without an explicit strategy the plan is identical — the
     default ``cost`` path must not regress."""

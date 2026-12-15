@@ -41,6 +41,7 @@ from .const import (
     CONF_PV_PEAK_TODAY_ENTITY,
     CONF_PV_PEAK_TOMORROW_ENTITY,
     CONF_PV_POWER_ENTITY,
+    CONF_BACKUP_RESERVE_PCT,
     CONF_RESERVE_SOC_PCT,
     CONF_SOC_MAX_PCT,
     CONF_SOC_MIN_PCT,
@@ -59,9 +60,11 @@ from .const import (
     DEFAULT_LOAD_PROFILE_QUANTILE,
     DEFAULT_MAX_CHARGE_W,
     DEFAULT_MAX_DISCHARGE_W,
+    DEFAULT_BACKUP_RESERVE_PCT,
     DEFAULT_MODE,
     DEFAULT_PV_HEADROOM_ENABLED,
     DEFAULT_TARGET_TIME,
+    MODE_BACKUP,
     MODE_ECONOMIC,
     MODE_SOLAR_PRIORITY,
     MODE_TARGET_SOC,
@@ -407,6 +410,20 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
             reserve = float(
                 opts.get(CONF_RESERVE_SOC_PCT, DEFAULT_RESERVE_SOC_PCT)
             )
+            if self.mode == MODE_BACKUP:
+                # Backup keeps an elevated outage reserve: the whole
+                # floor machinery (trajectory floor, reserve guard,
+                # discharge windows) then treats it as untouchable.
+                reserve = max(
+                    reserve,
+                    float(
+                        opts.get(
+                            CONF_BACKUP_RESERVE_PCT,
+                            DEFAULT_BACKUP_RESERVE_PCT,
+                        )
+                    ),
+                )
+                self.plan_meta["backup_reserve_pct"] = f"{reserve:.0f}"
             auto_floor = self._auto_floor_pct()
             self.plan_meta["auto_floor_pct"] = f"{auto_floor:.0f}"
             battery = BatteryParams(

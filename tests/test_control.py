@@ -259,6 +259,73 @@ def test_manual_safety_needs_soc_data():
     assert hass.services.calls == []
 
 
+def _backup_entry(reserve=80.0):
+    entry = _Entry()
+    if reserve is not None:
+        entry.options["backup_reserve_pct"] = reserve
+    return entry
+
+
+def test_backup_floor_blocks_island_below_reserve():
+    # Backup keeps an elevated outage reserve: SOC 60 < 80 means the
+    # island never engages even when the plan asks for discharge.
+    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
+    coord = _Coordinator("discharge", mode="backup")
+    assert (
+        _run(hass, _backup_entry(), coord, _snap(soc=60.0))
+        == "og_backup_floor"
+    )
+    assert hass.services.calls == []
+
+
+def test_backup_floor_releases_island_below_reserve():
+    # An island already ON below the backup floor is a protection
+    # release: the OFF write bypasses hysteresis and the rate limit.
+    hass = _Hass({SWITCH: "on", VOLTAGE: "230"})
+    coord = _Coordinator("discharge", mode="backup")
+    coord._offgrid_last_write = control.dt_util.now()
+    assert (
+        _run(hass, _backup_entry(), coord, _snap(soc=60.0))
+        == "og_written:off"
+    )
+    assert hass.states.map[SWITCH] == "off"
+
+
+def test_backup_floor_allows_island_above_reserve():
+    # Above the reserve the island works normally (margin optimization).
+    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
+    coord = _Coordinator("discharge", mode="backup")
+    entry = _backup_entry()
+    for n in range(1, P):
+        _run(hass, entry, coord, _snap(soc=85.0))
+    assert _run(hass, entry, coord, _snap(soc=85.0)) == "og_written:on"
+    assert hass.states.map[SWITCH] == "on"
+
+
+def test_backup_floor_default_is_80():
+    # Without the option the default backup reserve is 80 %.
+    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
+    coord = _Coordinator("discharge", mode="backup")
+    assert (
+        _run(hass, _backup_entry(None), coord, _snap(soc=79.0))
+        == "og_backup_floor"
+    )
+    assert hass.services.calls == []
+
+
+def test_backup_floor_does_not_apply_in_auto():
+    # The elevated floor is exclusive to ``backup``: at SOC 60 `auto`
+    # islands normally (regular floor is 35 %).
+    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
+    coord = _Coordinator("discharge", mode="auto")
+    for n in range(1, P):
+        _run(hass, _backup_entry(), coord, _snap(soc=60.0))
+    assert _run(hass, _backup_entry(), coord, _snap(soc=60.0)) == (
+        "og_written:on"
+    )
+    assert hass.states.map[SWITCH] == "on"
+
+
 def test_state_match_resets_pending():
     hass, entry, coord, snap = _env(switch="off", action="discharge")
     for _ in range(3):

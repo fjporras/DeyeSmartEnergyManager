@@ -46,7 +46,8 @@ compatible. Los errores se muestran por campo.
 | `battery_usable_kwh` | 33.0 | Calibrado: ~33 kWh/100 % SOC en 7 días de stats reales |
 | `soc_min_pct` | 30 | El suelo real del inversor es 35 %; 30 da margen bajo la reserva |
 | `soc_max_pct` | 95 | Máximos reales observados 94-96 % |
-| `reserve_soc_pct` | 35 | Reserva modo `backup`; coincide con el suelo real |
+| `reserve_soc_pct` | 35 | Suelo de seguridad universal; coincide con el suelo real |
+| `backup_reserve_pct` | 80 | Reserva elevada para cortes — suelo de arbitraje e isla en modo `backup` |
 | `max_charge_w` | 4500 | Observado −4.06 kW pico horario (el límite teórico 5.3 kW no se alcanza) |
 | `max_discharge_w` | 4000 | Observado +3.25 kW pico horario (teórico 6.3 kW no se alcanza) |
 | `charge_efficiency` | 0.95 | |

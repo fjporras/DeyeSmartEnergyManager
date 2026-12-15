@@ -125,10 +125,22 @@ céntimo óptimo. Ejecuta con `enable_control` y mantiene el zero-export.
 
 ### `backup` — Reserva
 
-Mantiene una **reserva de batería** para cortes: el plan nunca descarga
-por debajo del `reserve_soc_pct` configurado (por defecto 35 %, igual
-que el suelo real del inversor). El resto de la capacidad se optimiza
-con normalidad. Recomendado si los cortes son frecuentes.
+Mantiene una **reserva elevada para cortes**: la batería no se usa para
+arbitraje por debajo de `backup_reserve_pct` (por defecto **80 %**,
+configurable). En la práctica:
+
+- El plan solo optimiza el margen **por encima** del suelo — la casa
+  corre de red y la batería queda llena para cortes.
+- Si el SOC cae por debajo (descarga residual, corte previo), el plan
+  **compra de red para restaurar la reserva** (`soc_reserve_charge`) —
+  a cualquier precio, porque la reserva es protección, no economía.
+- La guardia off_grid impide la isla bajo el suelo (`og_backup_floor`);
+  solo un fallo real de red (sensor de neutro) puede islarla — la
+  seguridad de cargas prima sobre la reserva.
+- El excedente FV se almacena con normalidad (hasta `soc_max_pct`).
+
+Recomendado si los cortes son frecuentes. El suelo de seguridad
+`reserve_soc_pct` (35 %) sigue aplicando en el resto de modos.
 
 ### `target_soc` — Objetivo SOC (restricción)
 

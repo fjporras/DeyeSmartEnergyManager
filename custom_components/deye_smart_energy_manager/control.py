@@ -67,6 +67,7 @@ from .const import (
     CONF_GRID_FAULT_ENTITY,
     CONF_PV_LIMIT_NUMBER_ENTITY,
     CONF_PV_RATED_W,
+    CONF_BACKUP_RESERVE_PCT,
     CONF_RESERVE_SOC_PCT,
     CONF_SOC_MAX_PCT,
     CONTROL_MODES,
@@ -75,9 +76,11 @@ from .const import (
     DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
     DEFAULT_PV_RATED_W,
     DEFAULT_PVPC_AUTOMATION_ENTITY,
+    DEFAULT_BACKUP_RESERVE_PCT,
     DEFAULT_RESERVE_SOC_PCT,
     DEFAULT_SOC_MAX_PCT,
     MODE_AUTO_EXPORT,
+    MODE_BACKUP,
     MODE_ECONOMIC,
     DOMAIN,
 )
@@ -1167,6 +1170,23 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
             coordinator._grid_fault_seen = False
             coordinator._grid_fault_clear_since = None
 
+    # Backup reserve gate: in ``backup`` mode the island never engages
+    # below ``backup_reserve_pct`` — the stored energy belongs to the
+    # outage reserve, not to discharge cycles. A live grid-quality
+    # fault still wins (load safety over reserve economics).
+    backup_hold = False
+    if coordinator.mode == MODE_BACKUP and soc is not None:
+        backup_floor = float(
+            entry.options.get(
+                CONF_BACKUP_RESERVE_PCT, DEFAULT_BACKUP_RESERVE_PCT
+            )
+        )
+        backup_hold = (
+            soc < backup_floor and not (grid_fault or fault_hold)
+        )
+        if backup_hold:
+            want_on = False
+
     if want_on:
         # Do not fight the outage automation: if the grid voltage is
         # genuinely absent the island logic owns this switch. NOTE the
@@ -1194,6 +1214,8 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
         coordinator._offgrid_failures = 0
         if low_soc:
             return "og_low_soc"
+        if backup_hold:
+            return "og_backup_floor"
         if soc_latch:
             return "og_soc_hold"
         if grid_fault:
@@ -1216,7 +1238,9 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     # bypasses it for ON writes too: islanding off a degraded
     # neutral is equally protective.
     bypass = (
-        state.state == "on" and not want_on and (low_soc or soc_latch)
+        state.state == "on"
+        and not want_on
+        and (low_soc or soc_latch or backup_hold)
     ) or (
         state.state == "off" and want_on and (grid_fault or fault_hold)
     )

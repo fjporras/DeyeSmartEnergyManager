@@ -221,7 +221,7 @@ mínimo coste — `PlannerInput` no recibía el modo. Se introduce
 | `auto`, `auto_export` | `cost` | Arbitraje de mínimo coste | ✅ vigente |
 | `solar_priority` | `solar` | Autoconsumo puro: batería sirve TODA hora con déficit hasta la reserva; nunca carga de red por arbitraje; sin hold-for-expensive; la guardia de reserva sigue comprando si el suelo lo exige | ✅ implementado |
 | `economic` | `economic` | Arbitraje agresivo: precarga para cualquier déficit sobre el suelo de rentabilidad (sin cuartil P75) + superficie de venta compartida con `auto_export` (excedente FV se vende, no se recorta). Venta batería→red pendiente del ejecutor TOU | ✅ implementado (parcial: sin bat→red) |
-| `backup` | `cost` (hoy) | Pendiente: suelo de reserva elevado permanente, optimizando solo el margen por encima | ⏳ diseño pendiente |
+| `backup` | `cost` + suelo elevado | Reserva para cortes `backup_reserve_pct` (def. 80 %) como suelo de arbitraje; la guardia off_grid bloquea la isla bajo el suelo (`og_backup_floor`) salvo fallo real de red | ✅ implementado |
 | `target_soc` | `cost` + constraint | Ya diferenciado (objetivo SOC/hora) | ✅ vigente |
 
 En la estrategia `solar` se desactivan `cheap_ok` (precarga económica)
@@ -233,5 +233,7 @@ superficie de escritura. En `economic` el umbral de déficit caro baja
 del cuartil P75 al suelo de rentabilidad (round-trip + degradación) y
 el ejecutor abre la superficie de venta — cuando exista el ejecutor
 TOU, `economic` es el candidato natural para el arbitraje batería→red.
-`backup` queda pendiente: su diferencia real (suelo de reserva elevado
-permanente) se definirá junto al ejecutor TOU.
+`backup` eleva el suelo efectivo a `backup_reserve_pct` en el plan
+(BatteryParams.reserve_pct) y añade la puerta `og_backup_floor` en la
+guardia off_grid — con el ejecutor TOU, su equivalente será
+`program_soc` nunca por debajo de la reserva.
