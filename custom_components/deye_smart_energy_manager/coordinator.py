@@ -22,6 +22,7 @@ from .const import (
     CONF_ENERGY_IMPORT_ENTITY,
     CONF_EV_CURRENT_ENTITY,
     CONF_EV_DETECT_W,
+    CONF_EV_LOAD_ENTITY,
     CONF_EV_METER_ENTITY,
     CONF_EV_POWER_ENTITY,
     CONF_EV_STATE_ENTITY,
@@ -55,6 +56,7 @@ from .const import (
     DEFAULT_EXPORT_PRICE_EUR_KWH,
     DEFAULT_EV_CURRENT_ENTITY,
     DEFAULT_EV_DETECT_W,
+    DEFAULT_EV_LOAD_ENTITY,
     DEFAULT_EV_METER_ENTITY,
     DEFAULT_EV_POWER_ENTITY,
     DEFAULT_EV_STATE_ENTITY,
@@ -132,6 +134,7 @@ _CONF_DEFAULTS: dict[str, str] = {
     CONF_EV_CURRENT_ENTITY: DEFAULT_EV_CURRENT_ENTITY,
     CONF_EV_POWER_ENTITY: DEFAULT_EV_POWER_ENTITY,
     CONF_EV_METER_ENTITY: DEFAULT_EV_METER_ENTITY,
+    CONF_EV_LOAD_ENTITY: DEFAULT_EV_LOAD_ENTITY,
     CONF_GRID_FAULT_ENTITY: DEFAULT_GRID_FAULT_ENTITY,
 }
 
@@ -687,13 +690,17 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
             self._conf(CONF_EV_POWER_ENTITY),
         )
         # Residual detection: loads on the Load bus outside the Fronius
-        # meter branch (EV + heat pump) = load_power - meter. Fallback
-        # session signal while the Tuya EVSE telemetry lies or is
-        # unavailable — real watts, not an estimate.
+        # meter branch (EV + heat pump) = ev_load - meter. The base is
+        # a dedicated entity, not snapshot.load_power_w: the configured
+        # load entity here is the UPS sub-branch (house only) while the
+        # EVSE hangs off the main Load bus. Fallback session signal
+        # while the Tuya EVSE telemetry lies — real watts, not an
+        # estimate.
+        ev_load_w = self._power_w(self._conf(CONF_EV_LOAD_ENTITY), [])
         meter_w = self._power_w(self._conf(CONF_EV_METER_ENTITY), [])
         residual = (
-            max(0.0, load_w - meter_w)
-            if load_w is not None and meter_w is not None
+            max(0.0, ev_load_w - meter_w)
+            if ev_load_w is not None and meter_w is not None
             else None
         )
         detect_w = float(

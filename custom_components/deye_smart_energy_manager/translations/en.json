@@ -34,7 +34,8 @@
           "ev_state_entity": "EV charger — state",
           "ev_charge_current_entity": "EV charger — charge current",
           "ev_power_entity": "EV charger — charge power",
-          "ev_meter_entity": "House-branch power meter (EV residual)"
+          "ev_meter_entity": "House-branch power meter (EV residual)",
+          "ev_load_entity": "Total Load-bus power (EV residual base)"
         }
       }
     },
@@ -91,7 +92,8 @@
           "ev_state_entity": "EV charger — state",
           "ev_charge_current_entity": "EV charger — charge current",
           "ev_power_entity": "EV charger — charge power",
-          "ev_meter_entity": "House-branch power meter (EV residual)"
+          "ev_meter_entity": "House-branch power meter (EV residual)",
+          "ev_load_entity": "Total Load-bus power (EV residual base)"
         }
       }
     },

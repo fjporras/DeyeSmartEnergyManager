@@ -188,9 +188,10 @@ el cap sube al menos al tope; ventanas de carga `Grid` intactas). Al
 acabar la sesión la tabla vuelve al plan sola. Pensado para el patrón
 "llegada ~16:00 → el coche come de FV + batería hasta el tope".
 
-**Detección residual de sesión** (`ev_meter_entity` + `ev_detect_w`,
-por defecto 1.500 W): el medidor Fronius cubre solo la rama casa, así
-que `load_power(Deye) − medidor` expone el consumo del VE — la sesión
+**Detección residual de sesión** (`ev_load_entity` − `ev_meter_entity`,
+umbral `ev_detect_w` por defecto 1.500 W): el medidor Fronius cubre
+solo la rama casa, así que `load_power(bus Load) − medidor` expone el
+consumo del VE — la sesión
 se detecta aunque la telemetría Tuya del cargador esté caída, que es
 su estado habitual. Histéresis de 3 evaluaciones (ON ≥ umbral, OFF ≤
 umbral/2). Caveats: el residual incluye también la aerotermia y

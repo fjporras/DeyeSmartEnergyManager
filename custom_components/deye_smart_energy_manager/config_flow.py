@@ -23,6 +23,7 @@ from .const import (
     CONF_EV_CURRENT_ENTITY,
     CONF_EV_DETECT_W,
     CONF_EV_DISCHARGE_MAX_W,
+    CONF_EV_LOAD_ENTITY,
     CONF_EV_METER_ENTITY,
     CONF_EV_POWER_ENTITY,
     CONF_EV_STATE_ENTITY,
@@ -76,6 +77,7 @@ from .const import (
     DEFAULT_EV_CURRENT_ENTITY,
     DEFAULT_EV_DETECT_W,
     DEFAULT_EV_DISCHARGE_MAX_W,
+    DEFAULT_EV_LOAD_ENTITY,
     DEFAULT_EV_METER_ENTITY,
     DEFAULT_EV_POWER_ENTITY,
     DEFAULT_EV_STATE_ENTITY,
@@ -281,6 +283,9 @@ class DsemConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         vol.Optional(CONF_EV_METER_ENTITY): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="sensor")
                         ),
+                        vol.Optional(CONF_EV_LOAD_ENTITY): selector.EntitySelector(
+                            selector.EntitySelectorConfig(domain="sensor")
+                        ),
                     }
                 ),
                 {
@@ -294,6 +299,7 @@ class DsemConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_EV_CURRENT_ENTITY: DEFAULT_EV_CURRENT_ENTITY,
                     CONF_EV_POWER_ENTITY: DEFAULT_EV_POWER_ENTITY,
                     CONF_EV_METER_ENTITY: DEFAULT_EV_METER_ENTITY,
+                    CONF_EV_LOAD_ENTITY: DEFAULT_EV_LOAD_ENTITY,
                 },
             ),
             errors=errors,
@@ -386,6 +392,9 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                             selector.EntitySelectorConfig(domain="sensor")
                         ),
                         vol.Optional(CONF_EV_METER_ENTITY): selector.EntitySelector(
+                            selector.EntitySelectorConfig(domain="sensor")
+                        ),
+                        vol.Optional(CONF_EV_LOAD_ENTITY): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="sensor")
                         ),
                         vol.Required(CONF_BATTERY_USABLE_KWH): selector.NumberSelector(
@@ -615,6 +624,9 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                     CONF_EV_METER_ENTITY: options.get(CONF_EV_METER_ENTITY)
                     or self.config_entry.data.get(CONF_EV_METER_ENTITY)
                     or DEFAULT_EV_METER_ENTITY,
+                    CONF_EV_LOAD_ENTITY: options.get(CONF_EV_LOAD_ENTITY)
+                    or self.config_entry.data.get(CONF_EV_LOAD_ENTITY)
+                    or DEFAULT_EV_LOAD_ENTITY,
                     CONF_BATTERY_USABLE_KWH: options.get(
                         CONF_BATTERY_USABLE_KWH, DEFAULT_BATTERY_USABLE_KWH
                     ),

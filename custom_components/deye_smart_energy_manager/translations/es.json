@@ -34,7 +34,8 @@
           "ev_state_entity": "Cargador VE — estado",
           "ev_charge_current_entity": "Cargador VE — corriente de carga",
           "ev_power_entity": "Cargador VE — potencia de carga",
-          "ev_meter_entity": "Medidor de la rama casa (residual VE)"
+          "ev_meter_entity": "Medidor de la rama casa (residual VE)",
+          "ev_load_entity": "Potencia total del bus Load (base residual VE)"
         }
       }
     },
@@ -91,7 +92,8 @@
           "ev_state_entity": "Cargador VE — estado",
           "ev_charge_current_entity": "Cargador VE — corriente de carga",
           "ev_power_entity": "Cargador VE — potencia de carga",
-          "ev_meter_entity": "Medidor de la rama casa (residual VE)"
+          "ev_meter_entity": "Medidor de la rama casa (residual VE)",
+          "ev_load_entity": "Potencia total del bus Load (base residual VE)"
         }
       }
     },

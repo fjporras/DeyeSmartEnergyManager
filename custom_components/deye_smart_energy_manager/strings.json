@@ -34,7 +34,8 @@
           "ev_state_entity": "EV charger — state",
           "ev_charge_current_entity": "EV charger — charge current",
           "ev_power_entity": "EV charger — charge power",
-          "ev_meter_entity": "House-branch power meter (EV residual)"
+          "ev_meter_entity": "House-branch power meter (EV residual)",
+          "ev_load_entity": "Total Load-bus power (EV residual base)"
         },
         "data_description": {
           "pv_forecast_entity": "e.g. forecast_solar energy_production_today (kWh)",
@@ -46,7 +47,8 @@
           "ev_state_entity": "e.g. sensor.de_ev_charger_estado (tuya_local)",
           "ev_charge_current_entity": "number entity in A; power estimated as A x 230 V",
           "ev_power_entity": "measured power sensor (W or kW); takes precedence over the A x 230 V estimate — needed for three-phase chargers",
-          "ev_meter_entity": "meter covering only the house branch (e.g. Fronius Smart Meter import); load_power minus this exposes the EV draw — fallback detection while the EVSE telemetry is unavailable"
+          "ev_meter_entity": "meter covering only the house branch (e.g. Fronius Smart Meter import); load_power minus this exposes the EV draw — fallback detection while the EVSE telemetry is unavailable",
+          "ev_load_entity": "total Load-bus power (e.g. sensor…_load_power); distinct from the planning load entity when that one is the UPS sub-branch"
         }
       }
     },
@@ -103,7 +105,8 @@
           "ev_state_entity": "EV charger — state",
           "ev_charge_current_entity": "EV charger — charge current",
           "ev_power_entity": "EV charger — charge power",
-          "ev_meter_entity": "House-branch power meter (EV residual)"
+          "ev_meter_entity": "House-branch power meter (EV residual)",
+          "ev_load_entity": "Total Load-bus power (EV residual base)"
         },
         "data_description": {
           "enable_control": "Required before selecting auto/economic/solar_priority/backup. Kept off after restarts.",
@@ -124,6 +127,7 @@
           "ev_charge_current_entity": "number entity in A; used only when no power sensor is set",
           "ev_power_entity": "Measured charge power (W or kW); preferred for three-phase chargers — leave empty to estimate A x 230 V",
           "ev_meter_entity": "Meter covering only the house branch (e.g. Fronius Smart Meter import); load_power minus this exposes the EV draw — fallback detection while the EVSE telemetry is unavailable. On-grid only.",
+          "ev_load_entity": "Total Load-bus power (e.g. sensor…_load_power); distinct from the planning load entity when that one is the UPS sub-branch",
           "pv_limit_number_entity": "Appears on the Fronius device after enabling 'Data output via Modbus' = TCP on the Datamanager (SunSpec AC power limit / WMaxLimPct). Required for proportional PV curtailment.",
           "pv_rated_w": "Nominal AC power of the AC-coupled inverter — converts the % limit into watts (Symo 8.2-3-M = 8200)"
         }

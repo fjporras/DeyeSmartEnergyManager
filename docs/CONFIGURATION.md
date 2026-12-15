@@ -32,7 +32,8 @@ auditados en `docs/ENTITY_AUDIT.md`. Todos son modificables.
 | `energy_export_entity` | `sensor.deye_…_total_energy_export` | Contador kWh exportación |
 | `ev_state_entity` | `sensor.de_ev_charger_estado` | Estado del cargador VE (tuya_local); `charging` activa el boost de carga |
 | `ev_charge_current_entity` | `number.de_ev_charger_charge_current` | Corriente VE en A; potencia estimada = A × 230 V |
-| `ev_meter_entity` | `sensor.froniussolarnet_importacion_de_la_red_electrica` | Medidor de la rama casa: `load_power(Deye) − meter` expone el consumo del VE (detección residual; solo on-grid) |
+| `ev_meter_entity` | `sensor.froniussolarnet_importacion_de_la_red_electrica` | Medidor de la rama casa: `ev_load − meter` expone el consumo del VE (detección residual; solo on-grid) |
+| `ev_load_entity` | `sensor.deye_…_load_power` | Potencia total del bus Load — base del residual. Distinta de `load_power_entity`, que aquí es la subrama UPS (solo casa): el VE cuelga del bus principal |
 | `acs_*` | *(vacío)* | Inactivo — no hay termo instrumentado |
 
 Validación en el flujo: la entidad existe, está disponible y su unidad es

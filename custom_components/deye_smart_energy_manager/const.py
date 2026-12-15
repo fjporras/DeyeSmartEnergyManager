@@ -27,6 +27,7 @@ CONF_EV_DETECT_W = "ev_detect_w"
 CONF_EV_CURRENT_ENTITY = "ev_charge_current_entity"
 CONF_EV_POWER_ENTITY = "ev_power_entity"
 CONF_EV_METER_ENTITY = "ev_meter_entity"
+CONF_EV_LOAD_ENTITY = "ev_load_entity"
 
 # ---------------------------------------------------------------------------
 # Options keys (physical/optimizer parameters)
@@ -163,6 +164,12 @@ DEFAULT_EV_DISCHARGE_MAX_W = 5000.0
 # and is invisible in load_power.
 DEFAULT_EV_METER_ENTITY = (
     "sensor.froniussolarnet_importacion_de_la_red_electrica"
+)
+# Total Load-bus power for the residual — NOT the configured
+# load_power_entity, which here is the UPS sub-branch (house only);
+# the EVSE hangs off the main Load bus.
+DEFAULT_EV_LOAD_ENTITY = (
+    "sensor.deye_sun_15k_sg05lp3_eu_sm2_load_power"
 )
 DEFAULT_EV_DETECT_W = 1500.0
 
