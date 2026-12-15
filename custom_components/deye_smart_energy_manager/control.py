@@ -239,7 +239,10 @@ async def async_apply_control(
     ``None`` when control is not active. Never raises.
     """
     try:
-        return await _apply(hass, entry, coordinator, snapshot)
+        await _ensure_persisted(hass, entry)
+        result = await _apply(hass, entry, coordinator, snapshot)
+        _save_persisted(hass, entry)
+        return result
     except Exception as err:  # noqa: BLE001 - control must never break updates
         _LOGGER.warning("DSEM control error: %s", err)
         return "control_error"
@@ -322,6 +325,55 @@ def _conflict_marker_key(entry_id: str) -> str:
     return f"{DOMAIN}_conflict_prev_{entry_id}"
 
 
+# --- Snapshot persistence ---------------------------------------------------
+# hass.data is runtime-only: a restart after the first executor
+# activation silently drops the user-TOU-table snapshot and the
+# automation/owned-state markers, leaving the restore a no-op (seen
+# live 15-12: deploying a new version before leaving `manual` kept the
+# DSEM table and the PVPC automation dead). These helpers write-through
+# the entry-scoped keys to a disk-backed Store.
+
+
+def _storage(hass, entry):
+    """Disk-backed snapshot store (one per config entry)."""
+    from homeassistant.helpers.storage import Store
+
+    return Store(hass, 1, f"{DOMAIN}_{entry.entry_id}_snapshots")
+
+
+async def _ensure_persisted(hass, entry) -> None:
+    """Reload disk-saved snapshots into the runtime store, once."""
+    store = hass.data.setdefault(DOMAIN, {})
+    flag = f"{DOMAIN}_persist_loaded_{entry.entry_id}"
+    if store.get(flag):
+        return
+    store[flag] = True
+    try:
+        data = await _storage(hass, entry).async_load()
+    except Exception:  # noqa: BLE001 — persistence must never break control
+        data = None
+    if isinstance(data, dict):
+        for key, value in data.items():
+            store.setdefault(key, value)
+
+
+def _save_persisted(hass, entry) -> None:
+    """Write-through the entry-scoped snapshot keys to disk."""
+    try:
+        store = hass.data.get(DOMAIN, {})
+        skip = f"{DOMAIN}_persist_loaded_{entry.entry_id}"
+        doc = {
+            key: value
+            for key, value in store.items()
+            if isinstance(key, str)
+            and key.endswith(entry.entry_id)
+            and key != skip
+        }
+        hass.async_create_task(_storage(hass, entry).async_save(doc))
+    except Exception:  # noqa: BLE001 — best-effort persistence
+        pass
+
+
 async def async_manage_conflicting_automation(
     hass: HomeAssistant, entry, coordinator
 ) -> str | None:
@@ -334,7 +386,10 @@ async def async_manage_conflicting_automation(
     it had before DSEM suspended it. Never raises.
     """
     try:
-        return await _manage_conflict(hass, entry, coordinator)
+        await _ensure_persisted(hass, entry)
+        result = await _manage_conflict(hass, entry, coordinator)
+        _save_persisted(hass, entry)
+        return result
     except Exception as err:  # noqa: BLE001 - must never break updates
         _LOGGER.warning("DSEM conflict-manager error: %s", err)
         return None
@@ -440,7 +495,10 @@ async def async_apply_zero_export_guard(
     inactive. Never raises.
     """
     try:
-        return await _zero_export_guard(hass, entry, coordinator)
+        await _ensure_persisted(hass, entry)
+        result = await _zero_export_guard(hass, entry, coordinator)
+        _save_persisted(hass, entry)
+        return result
     except Exception as err:  # noqa: BLE001 - control must never break updates
         _LOGGER.warning("DSEM zero-export guard error: %s", err)
         return "ze_error"
@@ -601,7 +659,10 @@ async def async_apply_pv_curtail_guard(
     enable switch off whenever control is not active. Never raises.
     """
     try:
-        return await _pv_curtail_guard(hass, entry, coordinator, snapshot)
+        await _ensure_persisted(hass, entry)
+        result = await _pv_curtail_guard(hass, entry, coordinator, snapshot)
+        _save_persisted(hass, entry)
+        return result
     except Exception as err:  # noqa: BLE001 - control must never break updates
         _LOGGER.warning("DSEM pv-curtail guard error: %s", err)
         return "pc_error"
@@ -748,7 +809,10 @@ async def async_apply_gen_cutoff_guard(
     Degrades to ``gc_*`` status codes; never raises.
     """
     try:
-        return await _gen_cutoff_guard(hass, entry, coordinator, snapshot)
+        await _ensure_persisted(hass, entry)
+        result = await _gen_cutoff_guard(hass, entry, coordinator, snapshot)
+        _save_persisted(hass, entry)
+        return result
     except Exception as err:  # noqa: BLE001 - control must never break updates
         _LOGGER.warning("DSEM gen-cutoff guard error: %s", err)
         return "gc_error"
@@ -860,7 +924,12 @@ async def async_apply_charge_current_guard(
     ``cc_*`` status codes. Never raises.
     """
     try:
-        return await _charge_current_guard(hass, entry, coordinator, snapshot)
+        await _ensure_persisted(hass, entry)
+        result = await _charge_current_guard(
+            hass, entry, coordinator, snapshot
+        )
+        _save_persisted(hass, entry)
+        return result
     except Exception as err:  # noqa: BLE001 - control must never break updates
         _LOGGER.warning("DSEM charge-current guard error: %s", err)
         return "cc_error"
@@ -1045,7 +1114,12 @@ async def async_apply_tou_discharge_guard(
     when inactive. Never raises.
     """
     try:
-        return await _tou_discharge_guard(hass, entry, coordinator, snapshot)
+        await _ensure_persisted(hass, entry)
+        result = await _tou_discharge_guard(
+            hass, entry, coordinator, snapshot
+        )
+        _save_persisted(hass, entry)
+        return result
     except Exception as err:  # noqa: BLE001 - control must never break updates
         _LOGGER.warning("DSEM tou-discharge error: %s", err)
         return None
@@ -1279,7 +1353,10 @@ async def async_apply_offgrid_guard(
     modes a DSEM-owned ON state is restored to OFF. Never raises.
     """
     try:
-        return await _offgrid_guard(hass, entry, coordinator, snapshot)
+        await _ensure_persisted(hass, entry)
+        result = await _offgrid_guard(hass, entry, coordinator, snapshot)
+        _save_persisted(hass, entry)
+        return result
     except Exception as err:  # noqa: BLE001 - control must never break updates
         _LOGGER.warning("DSEM off-grid guard error: %s", err)
         return "og_error"
