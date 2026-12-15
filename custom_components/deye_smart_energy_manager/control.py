@@ -78,6 +78,7 @@ from .const import (
     DEFAULT_RESERVE_SOC_PCT,
     DEFAULT_SOC_MAX_PCT,
     MODE_AUTO_EXPORT,
+    MODE_ECONOMIC,
     DOMAIN,
 )
 from .model import (
@@ -438,10 +439,11 @@ async def _zero_export_guard(hass, entry, coordinator) -> str | None:
     if not prefix:
         return "ze_no_prefix"
 
-    # ``auto_export`` flips the guard's goal: enforce the export-permit
-    # configuration instead of the zero-export one. ``zero_export_power``
-    # is irrelevant in export mode and left untouched.
-    if coordinator.mode == MODE_AUTO_EXPORT:
+    # ``auto_export``/``economic`` flip the guard's goal: enforce the
+    # export-permit configuration instead of the zero-export one.
+    # ``zero_export_power`` is irrelevant in export mode and left
+    # untouched.
+    if coordinator.mode in (MODE_AUTO_EXPORT, MODE_ECONOMIC):
         targets = (
             (
                 f"select.{prefix}_work_mode",
@@ -587,7 +589,7 @@ async def _pv_curtail_guard(
 ) -> str | None:
     active = (
         coordinator.mode in CONTROL_MODES
-        and coordinator.mode != MODE_AUTO_EXPORT
+        and coordinator.mode not in (MODE_AUTO_EXPORT, MODE_ECONOMIC)
         and entry.options.get(CONF_ENABLE_CONTROL, False)
     )
     entity_id = _pv_limit_entity(hass, entry)
@@ -748,7 +750,7 @@ async def _gen_cutoff_guard(
         return "gc_no_prefix"
 
     cutoff_switch = f"switch.{prefix}_microinverter_export_cut_off"
-    if coordinator.mode == MODE_AUTO_EXPORT:
+    if coordinator.mode in (MODE_AUTO_EXPORT, MODE_ECONOMIC):
         # Selling GEN surplus needs the input unrestricted.
         targets = (
             (cutoff_switch, "off", "switch", "turn_off", {}),

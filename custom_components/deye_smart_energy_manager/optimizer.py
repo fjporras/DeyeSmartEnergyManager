@@ -43,8 +43,13 @@ _UNKNOWN = -1.0  # internal sentinel for missing prices
 # stored before export; the planner never buys energy for economics (no
 # cheap-hour precharge, no hold-for-expensive). The reserve/SOC-target
 # guard still charges from grid when the floor demands it.
+# ``economic``: aggressive arbitrage — any deficit above the round-trip
+# efficiency+degradation floor justifies precharging for it, not just
+# the top quartile of prices; the executor also lifts the export
+# surface so PV surplus is sold instead of curtailed.
 STRATEGY_COST = "cost"
 STRATEGY_SOLAR = "solar"
+STRATEGY_ECONOMIC = "economic"
 
 
 @dataclass(frozen=True)
@@ -78,7 +83,7 @@ class PlannerInput:
     soc_target_pct: float | None = None   # target_soc mode constraint
     target_idx: int | None = None         # slot that must end >= target
     pv_headroom_enabled: bool = True      # reserve room for same-day PV
-    strategy: str = STRATEGY_COST         # STRATEGY_COST | STRATEGY_SOLAR
+    strategy: str = STRATEGY_COST         # COST | SOLAR | ECONOMIC
 
 
 def _quantile(sorted_vals: list[float], q: float) -> float:
@@ -114,7 +119,10 @@ def optimize(inp: PlannerInput) -> EnergyPlan:
         # otherwise flat price curves would trigger pointless cycling.
         floor = known[0] / (bat.charge_efficiency * bat.discharge_efficiency) \
             + bat.degradation_eur_kwh
-        exp_thr = max(_quantile(known, 0.75), floor, cheap_thr + 0.005)
+        if inp.strategy == STRATEGY_ECONOMIC:
+            exp_thr = max(floor, cheap_thr + 0.005)
+        else:
+            exp_thr = max(_quantile(known, 0.75), floor, cheap_thr + 0.005)
     else:
         cheap_thr = exp_thr = float("inf")  # never charge/discharge on price
 

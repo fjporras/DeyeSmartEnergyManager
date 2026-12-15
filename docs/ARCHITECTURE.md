@@ -71,7 +71,7 @@
 | `manual` | Sin acciones automáticas ni recomendaciones activas | ❌ |
 | `safe` | Solo monitoriza; ignora planes no validables | ❌ |
 | `solar_priority` | Autoconsumo puro (estrategia `solar`): descarga a demanda sin arbitraje — nunca carga de red por precio | ✅ si `enable_control` |
-| `economic` | Optimiza por mínimo coste | ✅ si `enable_control` |
+| `economic` | Arbitraje agresivo (estrategia `economic`): precarga para todo déficit rentable + superficie de venta como `auto_export` | ✅ si `enable_control` |
 | `backup` | Mantiene reserva SOC configurable | ✅ si `enable_control` |
 | `target_soc` | Objetivo SOC a una hora: precarga en horas baratas / FV, suelo de trayectoria que bloquea descargas por debajo de lo necesario | ✅ si `enable_control` |
 | `auto` | Optimizador + ejecución verificada | ✅ si `enable_control` |

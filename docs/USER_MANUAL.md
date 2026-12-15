@@ -87,10 +87,24 @@ es el modo correcto.**
 
 ### `economic` — Económico
 
-El objetivo pasa a ser **mínimo coste**: el plan arbitra precios hora a
-hora (serie REE/PVPC de consumo y vertido), cargando batería en horas
-baratas o de excedente FV y descargando en las caras. Es el modo más
-agresivo con el arbitraje de precio.
+**Arbitraje agresivo de mínimo coste** (estrategia `economic` del
+optimizador):
+
+- Precarga en horas baratas para cubrir **cualquier déficit por encima
+  del suelo de rentabilidad** (eficiencia de ida y vuelta + degradación)
+  — no solo el cuartil más caro como hace `auto`.
+- **Vende el excedente FV**: comparte la superficie de exportación de
+  `auto_export` (`work_mode = Export First`, `export_surplus = on`,
+  sin límite de curtido) — lo que no cabe en la batería se vende en vez
+  de recortarse.
+- Descarga la batería en las horas caras; la guardia de reserva sigue
+  activa.
+
+Diferencia con `auto_export`: ambos venden el excedente, pero
+`auto_export` mantiene el arbitraje conservador de `auto` — `economic`
+amplía la ventana de déficits que justifican precarga. La venta
+batería→red directa llegará con el ejecutor TOU (ver
+`docs/DESIGN_ONGRID_DISCHARGE_TOU.md` §11).
 
 ### `solar_priority` — Prioridad solar
 

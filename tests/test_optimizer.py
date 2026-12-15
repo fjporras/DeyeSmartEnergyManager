@@ -474,3 +474,55 @@ def test_solar_priority_still_stores_pv_surplus():
     midday = [s for s in plan.slots if 10 <= s.start.hour <= 15]
     assert any(s.action == model.ACTION_CHARGE_PV for s in midday)
     assert any(s.grid_power_w < 0 for s in midday)
+
+
+def test_economic_precharges_for_marginal_deficits():
+    """``economic`` arbitrates toward ANY deficit above the round-trip
+    floor — not just the top quartile: it precharges for mid-price
+    deficits that ``cost`` lets the battery drift into unprepared."""
+    # 12 cheap (0.05), 2 marginal (0.12 — above round-trip floor
+    # ~0.075 but far below P75), 10 expensive (0.40).
+    prices = [0.05] * 12 + [0.12] * 2 + [0.40] * 10
+    load = [1.0] * 24
+    base = _inp(prices, [0.0] * 24, load).__dict__
+    cost_plan = optimize(
+        PlannerInput(**{**base, "strategy": "cost"})
+    )
+    econ_plan = optimize(
+        PlannerInput(**{**base, "strategy": "economic"})
+    )
+
+    def grid_charge_kwh(plan):
+        return sum(
+            -s.battery_power_w / 1000.0
+            for s in plan.slots
+            if s.action == model.ACTION_CHARGE_GRID
+        )
+
+    # Economic buys extra energy to cover the marginal-price deficits
+    # on top of the expensive block — cost only covers the 0.40 hours.
+    assert grid_charge_kwh(econ_plan) > grid_charge_kwh(cost_plan)
+    # Both still cap charge at the cheap window (price <= P25).
+    cheap_hours = {
+        s.start.hour
+        for s in econ_plan.slots
+        if s.action == model.ACTION_CHARGE_GRID
+        and s.reason == "cheap_hour_precharge"
+    }
+    assert cheap_hours and all(h <= 11 for h in cheap_hours)
+
+
+def test_economic_default_is_cost_strategy():
+    """Without an explicit strategy the plan is identical — the
+    default ``cost`` path must not regress."""
+    prices = _arbitrage_prices()
+    inp = _inp(prices, [0.0] * 24, [2.0] * 24).__dict__
+    default = optimize(PlannerInput(**inp))
+    explicit = optimize(PlannerInput(**{**inp, "strategy": "cost"}))
+    assert [
+        (s.action, s.battery_power_w, s.soc_end_pct)
+        for s in default.slots
+    ] == [
+        (s.action, s.battery_power_w, s.soc_end_pct)
+        for s in explicit.slots
+    ]

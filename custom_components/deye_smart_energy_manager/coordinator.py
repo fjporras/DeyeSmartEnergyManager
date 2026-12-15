@@ -62,6 +62,7 @@ from .const import (
     DEFAULT_MODE,
     DEFAULT_PV_HEADROOM_ENABLED,
     DEFAULT_TARGET_TIME,
+    MODE_ECONOMIC,
     MODE_SOLAR_PRIORITY,
     MODE_TARGET_SOC,
     DEFAULT_RESERVE_SOC_PCT,
@@ -83,6 +84,7 @@ from .influx import async_query_hourly_prices, get_influx_settings
 from .model import EnergyPlan, EnergySnapshot
 from .optimizer import (
     STRATEGY_COST,
+    STRATEGY_ECONOMIC,
     STRATEGY_SOLAR,
     BatteryParams,
     PlannerInput,
@@ -491,11 +493,10 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
                     soc_target_pct=target_soc_pct,
                     target_idx=target_idx,
                     pv_headroom_enabled=pv_headroom,
-                    strategy=(
-                        STRATEGY_SOLAR
-                        if self.mode == MODE_SOLAR_PRIORITY
-                        else STRATEGY_COST
-                    ),
+                    strategy={
+                        MODE_SOLAR_PRIORITY: STRATEGY_SOLAR,
+                        MODE_ECONOMIC: STRATEGY_ECONOMIC,
+                    }.get(self.mode, STRATEGY_COST),
                 )
             )
             if target_warn:

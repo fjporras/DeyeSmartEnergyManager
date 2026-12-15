@@ -220,7 +220,7 @@ mínimo coste — `PlannerInput` no recibía el modo. Se introduce
 |---|---|---|---|
 | `auto`, `auto_export` | `cost` | Arbitraje de mínimo coste | ✅ vigente |
 | `solar_priority` | `solar` | Autoconsumo puro: batería sirve TODA hora con déficit hasta la reserva; nunca carga de red por arbitraje; sin hold-for-expensive; la guardia de reserva sigue comprando si el suelo lo exige | ✅ implementado |
-| `economic` | `cost` (hoy) | Pendiente: arbitraje agresivo — candidato a venta batería→red cuando exista ejecutor TOU | ⏳ diseño pendiente |
+| `economic` | `economic` | Arbitraje agresivo: precarga para cualquier déficit sobre el suelo de rentabilidad (sin cuartil P75) + superficie de venta compartida con `auto_export` (excedente FV se vende, no se recorta). Venta batería→red pendiente del ejecutor TOU | ✅ implementado (parcial: sin bat→red) |
 | `backup` | `cost` (hoy) | Pendiente: suelo de reserva elevado permanente, optimizando solo el margen por encima | ⏳ diseño pendiente |
 | `target_soc` | `cost` + constraint | Ya diferenciado (objetivo SOC/hora) | ✅ vigente |
 
@@ -229,6 +229,9 @@ y `hold` (retención barata) — la batería drena a demanda en vez de
 esperar la punta. Con el modelo isla actual eso significa `off_grid`
 ON en toda hora con déficit; con el ejecutor TOU significará
 `program_soc` bajo permanente — la semántica sobrevive al cambio de
-superficie de escritura. `economic`/`backup` se definirán junto al
-ejecutor TOU, porque sus diferencias reales dependen de la superficie
-de escritura disponible (venta a red, suelos dinámicos).
+superficie de escritura. En `economic` el umbral de déficit caro baja
+del cuartil P75 al suelo de rentabilidad (round-trip + degradación) y
+el ejecutor abre la superficie de venta — cuando exista el ejecutor
+TOU, `economic` es el candidato natural para el arbitraje batería→red.
+`backup` queda pendiente: su diferencia real (suelo de reserva elevado
+permanente) se definirá junto al ejecutor TOU.

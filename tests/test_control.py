@@ -552,9 +552,10 @@ def test_pv_curtail_rate_limited_between_writes():
 
 
 def test_pv_curtail_restores_100_when_control_inactive():
-    # Leaving executor modes (or auto_export) restores a DSEM-owned
-    # cap so PV is never left throttled without supervision.
-    for mode in ("shadow", "auto_export"):
+    # Leaving executor modes (or auto_export/economic, which sell the
+    # surplus) restores a DSEM-owned cap so PV is never left throttled
+    # without supervision.
+    for mode in ("shadow", "auto_export", "economic"):
         hass, entry, coord, snap = _pv_env(limit="35", mode=mode)
         hass.data[DOMAIN] = {
             f"{DOMAIN}_pvcurtail_owned_{entry.entry_id}": True
@@ -864,13 +865,14 @@ def test_gen_cutoff_respects_soc_max_option():
 def test_gen_cutoff_auto_export_also_disarms():
     # The switch stays off in every mode; the SOC numbers are simply
     # not part of the auto_export target set (inert while off).
-    hass, entry, coord, snap = _gc_env(cutoff="on", mode="auto_export")
-    assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SWITCH}"
-    assert hass.states.map[GC_SWITCH] == "off"
-    assert hass.states.map[GC_SOC_OFF] == "95"
-    assert hass.states.map[GC_SOC_ON] == "85"
-    coord._control_last_write = None
-    assert _gc_run(hass, entry, coord, snap) == "gc_ok"
+    for mode in ("auto_export", "economic"):
+        hass, entry, coord, snap = _gc_env(cutoff="on", mode=mode)
+        assert _gc_run(hass, entry, coord, snap) == f"gc_written:{GC_SWITCH}"
+        assert hass.states.map[GC_SWITCH] == "off"
+        assert hass.states.map[GC_SOC_OFF] == "95"
+        assert hass.states.map[GC_SOC_ON] == "85"
+        coord._control_last_write = None
+        assert _gc_run(hass, entry, coord, snap) == "gc_ok"
 
 
 def test_gen_cutoff_inactive_in_non_executor_mode():
