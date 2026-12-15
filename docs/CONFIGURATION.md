@@ -32,6 +32,7 @@ auditados en `docs/ENTITY_AUDIT.md`. Todos son modificables.
 | `energy_export_entity` | `sensor.deye_…_total_energy_export` | Contador kWh exportación |
 | `ev_state_entity` | `sensor.de_ev_charger_estado` | Estado del cargador VE (tuya_local); `charging` activa el boost de carga |
 | `ev_charge_current_entity` | `number.de_ev_charger_charge_current` | Corriente VE en A; potencia estimada = A × 230 V |
+| `ev_meter_entity` | `sensor.froniussolarnet_importacion_de_la_red_electrica` | Medidor de la rama casa: `load_power(Deye) − meter` expone el consumo del VE (detección residual; solo on-grid) |
 | `acs_*` | *(vacío)* | Inactivo — no hay termo instrumentado |
 
 Validación en el flujo: la entidad existe, está disponible y su unidad es
@@ -51,6 +52,7 @@ compatible. Los errores se muestran por campo.
 | `max_charge_w` | 4500 | Observado −4.06 kW pico horario (el límite teórico 5.3 kW no se alcanza) |
 | `max_discharge_w` | 4000 | Observado +3.25 kW pico horario (teórico 6.3 kW no se alcanza) |
 | `ev_discharge_max_w` | 5000 | Tope de potencia de batería durante una sesión VE: la ventana TOU en curso se convierte en descarga (suelo = reserva, cap = este valor); 0 desactiva el override |
+| `ev_detect_w` | 1500 | Umbral del residual `load − meter` para marcar sesión VE cuando el EVSE no reporta (histéresis: ON ≥ umbral ×3 evals, OFF ≤ umbral/2 ×3 evals) |
 | `charge_efficiency` | 0.95 | |
 | `discharge_efficiency` | 0.95 | |
 | `degradation_eur_kwh` | 0.02 | Coste de ciclo estimado |

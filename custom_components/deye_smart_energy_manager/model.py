@@ -4,6 +4,43 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+# Consecutive evaluations the EV residual must hold above/below the
+# detection threshold before the derived session flips (hysteresis).
+EV_DETECT_EVALS = 3
+
+
+def ev_residual_step(
+    on_evals: int,
+    off_evals: int,
+    session: bool,
+    residual_w: float | None,
+    detect_w: float,
+) -> tuple[int, int, bool]:
+    """One hysteresis step of the residual EV-session detector.
+
+    The EVSE feeds the Load bus but sits outside the Fronius Smart
+    Meter branch, so ``load_power(Deye) - meter(Fronius)`` exposes its
+    draw (plus anything else outside that scope, e.g. the heat pump).
+    ON when the residual holds above ``detect_w`` for EV_DETECT_EVALS
+    consecutive evaluations, OFF below ``detect_w / 2`` for the same
+    count; dead-band samples reset both counters. While islanded the EV
+    draws from the feeder and the residual cannot see it — that is
+    fine, the island guard owns discharge there.
+    """
+    if residual_w is None:
+        return on_evals, off_evals, session
+    if residual_w >= detect_w:
+        on_evals, off_evals = on_evals + 1, 0
+    elif residual_w <= detect_w * 0.5:
+        on_evals, off_evals = 0, off_evals + 1
+    else:
+        on_evals = off_evals = 0
+    if on_evals >= EV_DETECT_EVALS:
+        session = True
+    elif off_evals >= EV_DETECT_EVALS:
+        session = False
+    return on_evals, off_evals, session
+
 
 @dataclass(frozen=True)
 class EnergySnapshot:
@@ -30,6 +67,7 @@ class EnergySnapshot:
     energy_export_today_kwh: float | None = None
     ev_state: str | None = None
     ev_power_w: float | None = None
+    ev_residual_w: float | None = None
     missing_entities: tuple[str, ...] = field(default_factory=tuple)
     stale_entities: tuple[str, ...] = field(default_factory=tuple)
 

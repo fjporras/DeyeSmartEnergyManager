@@ -1089,3 +1089,59 @@ def test_tou_guard_ev_session_respects_backup_floor():
     ]
     assert socs.count(80.0) == 1     # patched window floors at backup
     assert socs.count(99.0) == 5
+
+
+# ---------------------------------------------------------------------------
+# Residual EV-session detector (model.ev_residual_step)
+# ---------------------------------------------------------------------------
+
+
+def test_ev_residual_latches_after_persistence():
+    # Sustained residual above the threshold needs EV_DETECT_EVALS
+    # consecutive samples to mark the session.
+    from dsem.model import EV_DETECT_EVALS, ev_residual_step
+    on = off = 0
+    session = False
+    for _ in range(EV_DETECT_EVALS - 1):
+        on, off, session = ev_residual_step(on, off, session, 5000.0, 1500.0)
+        assert session is False
+    on, off, session = ev_residual_step(on, off, session, 5000.0, 1500.0)
+    assert session is True and on == EV_DETECT_EVALS
+
+
+def test_ev_residual_releases_below_half_threshold():
+    # Once latched, the session holds until the residual stays under
+    # detect_w/2 for EV_DETECT_EVALS evaluations.
+    from dsem.model import EV_DETECT_EVALS, ev_residual_step
+    on, off, session = 0, 0, False
+    for _ in range(EV_DETECT_EVALS):
+        on, off, session = ev_residual_step(on, off, session, 5000.0, 1500.0)
+    assert session is True
+    for _ in range(EV_DETECT_EVALS - 1):
+        on, off, session = ev_residual_step(on, off, session, 200.0, 1500.0)
+        assert session is True
+    on, off, session = ev_residual_step(on, off, session, 200.0, 1500.0)
+    assert session is False
+
+
+def test_ev_residual_deadband_resets_counters():
+    # A dip into the dead band (half-threshold..threshold) resets the
+    # ON counter — flicker cannot accumulate into a session.
+    from dsem.model import EV_DETECT_EVALS, ev_residual_step
+    on = off = 0
+    session = False
+    for _ in range(EV_DETECT_EVALS - 1):
+        on, off, session = ev_residual_step(on, off, session, 5000.0, 1500.0)
+    on, off, session = ev_residual_step(on, off, session, 1000.0, 1500.0)
+    assert on == 0 and session is False
+
+
+def test_ev_residual_unavailable_holds_state():
+    # Missing meter data neither latches nor releases — the last known
+    # session state survives telemetry gaps.
+    from dsem.model import EV_DETECT_EVALS, ev_residual_step
+    on, off, session = 0, 0, False
+    for _ in range(EV_DETECT_EVALS):
+        on, off, session = ev_residual_step(on, off, session, 5000.0, 1500.0)
+    on, off, session = ev_residual_step(on, off, session, None, 1500.0)
+    assert session is True

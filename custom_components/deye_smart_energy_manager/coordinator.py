@@ -21,6 +21,8 @@ from .const import (
     CONF_ENERGY_EXPORT_ENTITY,
     CONF_ENERGY_IMPORT_ENTITY,
     CONF_EV_CURRENT_ENTITY,
+    CONF_EV_DETECT_W,
+    CONF_EV_METER_ENTITY,
     CONF_EV_POWER_ENTITY,
     CONF_EV_STATE_ENTITY,
     CONF_GRID_FAULT_ENTITY,
@@ -52,6 +54,8 @@ from .const import (
     DEFAULT_DISCHARGE_EFFICIENCY,
     DEFAULT_EXPORT_PRICE_EUR_KWH,
     DEFAULT_EV_CURRENT_ENTITY,
+    DEFAULT_EV_DETECT_W,
+    DEFAULT_EV_METER_ENTITY,
     DEFAULT_EV_POWER_ENTITY,
     DEFAULT_EV_STATE_ENTITY,
     DEFAULT_GRID_FAULT_ENTITY,
@@ -84,7 +88,7 @@ from .forecast import (
     pv_bias,
 )
 from .influx import async_query_hourly_prices, get_influx_settings
-from .model import EnergyPlan, EnergySnapshot
+from .model import EnergyPlan, EnergySnapshot, ev_residual_step
 from .optimizer import (
     STRATEGY_COST,
     STRATEGY_ECONOMIC,
@@ -127,6 +131,7 @@ _CONF_DEFAULTS: dict[str, str] = {
     CONF_EV_STATE_ENTITY: DEFAULT_EV_STATE_ENTITY,
     CONF_EV_CURRENT_ENTITY: DEFAULT_EV_CURRENT_ENTITY,
     CONF_EV_POWER_ENTITY: DEFAULT_EV_POWER_ENTITY,
+    CONF_EV_METER_ENTITY: DEFAULT_EV_METER_ENTITY,
     CONF_GRID_FAULT_ENTITY: DEFAULT_GRID_FAULT_ENTITY,
 }
 
@@ -161,6 +166,10 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
         self._control_last_write: datetime | None = None
         self._control_backoff_until: datetime | None = None
         self._control_failures = 0
+        # Residual EV-session detector state (hysteresis counters)
+        self._ev_resid_on = 0
+        self._ev_resid_off = 0
+        self._ev_resid_session = False
 
     # -- public properties -------------------------------------------------
 
@@ -381,6 +390,16 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
                     f"{snapshot.ev_power_w:.0f}"
                     if snapshot.ev_power_w is not None
                     else "none"
+                ),
+                "ev_residual_w": (
+                    f"{snapshot.ev_residual_w:.0f}"
+                    if snapshot.ev_residual_w is not None
+                    else "none"
+                ),
+                "ev_detect": (
+                    "residual"
+                    if self._ev_resid_session
+                    else ("tuya" if snapshot.ev_state else "none")
                 ),
                 "price_source": "pvpc",
                 "price_missing_hours": str(price_series.missing_hours),
@@ -660,11 +679,40 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
             if key not in _STALE_EXEMPT:
                 self._stale(data.get(key), stale)
 
+        load_w = self._power_w(data.get(CONF_LOAD_POWER_ENTITY), missing)
+        ev_state = self._ev_state(self._conf(CONF_EV_STATE_ENTITY))
+        ev_power_w = self._ev_power_w(
+            self._conf(CONF_EV_STATE_ENTITY),
+            self._conf(CONF_EV_CURRENT_ENTITY),
+            self._conf(CONF_EV_POWER_ENTITY),
+        )
+        # Residual detection: loads on the Load bus outside the Fronius
+        # meter branch (EV + heat pump) = load_power - meter. Fallback
+        # session signal while the Tuya EVSE telemetry lies or is
+        # unavailable — real watts, not an estimate.
+        meter_w = self._power_w(self._conf(CONF_EV_METER_ENTITY), [])
+        residual = (
+            max(0.0, load_w - meter_w)
+            if load_w is not None and meter_w is not None
+            else None
+        )
+        detect_w = float(
+            self._entry.options.get(CONF_EV_DETECT_W, DEFAULT_EV_DETECT_W)
+        )
+        (self._ev_resid_on, self._ev_resid_off,
+         self._ev_resid_session) = ev_residual_step(
+            self._ev_resid_on, self._ev_resid_off,
+            self._ev_resid_session, residual, detect_w,
+        )
+        if self._ev_resid_session:
+            ev_state = "charging"
+            ev_power_w = residual
+
         snapshot = EnergySnapshot(
             timestamp=dt_util.utcnow(),
             pv_power_w=self._power_w(data.get(CONF_PV_POWER_ENTITY), missing),
             grid_power_w=self._power_w(data.get(CONF_GRID_POWER_ENTITY), missing),
-            load_power_w=self._power_w(data.get(CONF_LOAD_POWER_ENTITY), missing),
+            load_power_w=load_w,
             battery_power_w=self._power_w(
                 data.get(CONF_BATTERY_POWER_ENTITY), missing
             ),
@@ -686,12 +734,9 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
             energy_export_today_kwh=self._float(
                 data.get(CONF_ENERGY_EXPORT_ENTITY), missing
             ),
-            ev_state=self._ev_state(self._conf(CONF_EV_STATE_ENTITY)),
-            ev_power_w=self._ev_power_w(
-                self._conf(CONF_EV_STATE_ENTITY),
-                self._conf(CONF_EV_CURRENT_ENTITY),
-                self._conf(CONF_EV_POWER_ENTITY),
-            ),
+            ev_state=ev_state,
+            ev_power_w=ev_power_w,
+            ev_residual_w=residual,
             missing_entities=tuple(missing),
             stale_entities=tuple(stale),
         )

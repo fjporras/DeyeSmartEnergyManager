@@ -23,8 +23,10 @@ CONF_ENERGY_IMPORT_ENTITY = "energy_import_entity"
 CONF_ENERGY_EXPORT_ENTITY = "energy_export_entity"
 CONF_EV_STATE_ENTITY = "ev_state_entity"
 CONF_EV_DISCHARGE_MAX_W = "ev_discharge_max_w"
+CONF_EV_DETECT_W = "ev_detect_w"
 CONF_EV_CURRENT_ENTITY = "ev_charge_current_entity"
 CONF_EV_POWER_ENTITY = "ev_power_entity"
+CONF_EV_METER_ENTITY = "ev_meter_entity"
 
 # ---------------------------------------------------------------------------
 # Options keys (physical/optimizer parameters)
@@ -153,6 +155,16 @@ DEFAULT_EV_VOLTAGE = 230.0
 # While an EV session is active the governing TOU window lets the
 # battery feed the node (house+EV) up to this cap — 0 disables.
 DEFAULT_EV_DISCHARGE_MAX_W = 5000.0
+# Residual EV detection (fallback while the Tuya EVSE telemetry lies):
+# the Fronius Smart Meter measures only the house branch, so
+# load_power(Deye) − meter(Fronius) = loads outside its scope = EV +
+# aerotermia. A sustained residual above this threshold marks an EV
+# session. On-grid only — while islanded the EV feeds from the feeder
+# and is invisible in load_power.
+DEFAULT_EV_METER_ENTITY = (
+    "sensor.froniussolarnet_importacion_de_la_red_electrica"
+)
+DEFAULT_EV_DETECT_W = 1500.0
 
 # Grid-quality fault sensor (template binary_sensor fed by the
 # Fronius Smart Meter phase voltages): while ON the off_grid guard

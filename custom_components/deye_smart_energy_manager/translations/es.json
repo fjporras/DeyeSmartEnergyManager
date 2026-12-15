@@ -33,7 +33,8 @@
           "energy_export_entity": "Contador de energía exportada",
           "ev_state_entity": "Cargador VE — estado",
           "ev_charge_current_entity": "Cargador VE — corriente de carga",
-          "ev_power_entity": "Cargador VE — potencia de carga"
+          "ev_power_entity": "Cargador VE — potencia de carga",
+          "ev_meter_entity": "Medidor de la rama casa (residual VE)"
         }
       }
     },
@@ -59,6 +60,7 @@
           "max_charge_w": "Potencia máxima de carga",
           "max_discharge_w": "Potencia máxima de descarga",
           "ev_discharge_max_w": "Tope de descarga de batería con sesión VE (W)",
+          "ev_detect_w": "Umbral de detección residual del VE (W)",
           "charge_efficiency": "Eficiencia de carga",
           "discharge_efficiency": "Eficiencia de descarga",
           "degradation_eur_kwh": "Coste de degradación de batería",
@@ -88,7 +90,8 @@
           "pv_rated_w": "Potencia nominal FV (rating del Fronius)",
           "ev_state_entity": "Cargador VE — estado",
           "ev_charge_current_entity": "Cargador VE — corriente de carga",
-          "ev_power_entity": "Cargador VE — potencia de carga"
+          "ev_power_entity": "Cargador VE — potencia de carga",
+          "ev_meter_entity": "Medidor de la rama casa (residual VE)"
         }
       }
     },

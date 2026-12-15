@@ -1,0 +1,299 @@
+# Energy Hub — vista "Batería" (dashboard energy-hub, view path "bateria")
+# Panel de precios y programación de la batería:
+#   1) Gráfica apexcharts 24 h (hoy) con PVPC (atributos price_XXh / price_next_day_XXh)
+#      y vertido a red (atributo `hourly` del sensor DSEM de excedentes).
+#   2) Tarjeta combinada "Precios y gestión": consumo/vertido actuales + contexto
+#      PVPC y, tras un separador, el modo DSEM auto/manual, TOU, carga desde red
+#      y work mode.
+#   3) Editor compacto de las 6 franjas TOU (inicio/fuente/SOC/potencia).
+#
+# Layout: cada sección usa column_span para no quedar apelmazada —
+# gráfica y tarjeta ocupan media página cada una y las franjas una fila completa.
+#
+# Semántica TOU: fuente Grid/Both permite carga de red hasta el SOC objetivo;
+# Disabled deja descargar la batería para cubrir el consumo. En modo `auto`,
+# DSEM conmuta `switch.*_battery_grid_charging` dentro de las franjas abiertas.
+type: sections
+path: bateria
+title: Batería
+icon: mdi:battery-clock-outline
+max_columns: 4
+badges:
+  - type: entity
+    entity: select.deye_smart_energy_manager_modo
+    name: DSEM
+  - type: entity
+    entity: sensor.deye_smart_energy_manager_proxima_accion_del_plan
+    name: Acción
+  - type: entity
+    entity: sensor.deye_smart_energy_manager_soc_de_bateria
+    name: SOC
+  - type: entity
+    entity: switch.deye_sun_15k_sg05lp3_eu_sm2_battery_grid_charging
+    name: Carga red
+sections:
+  - type: grid
+    column_span: 2
+    cards:
+      - type: heading
+        heading: Precios horarios — consumo y vertido
+        icon: mdi:chart-timeline-variant
+        grid_options:
+          columns: full
+        badges:
+          - type: entity
+            entity: sensor.esios_pvpc
+            name: Consumo
+          - type: entity
+            entity: sensor.deye_smart_energy_manager_precio_de_excedentes
+            name: Vertido
+      - type: custom:apexcharts-card
+        grid_options:
+          columns: full
+        header:
+          show: true
+          title: €/kWh — hoy
+          show_states: true
+          colorize_states: true
+        graph_span: 24h
+        span:
+          start: day
+        now:
+          show: true
+          label: ahora
+        yaxis:
+          - id: eur
+            decimals: 6
+            min: 0
+            apex_config:
+              tickAmount: 6
+        apex_config:
+          chart:
+            height: 320px
+        range_selector:
+          presets:
+            - today
+            - yesterday
+            - this_week
+          default: today
+          navigation:
+            max: 1
+        series:
+          # Consumo — tramo pasado: histórico del sensor PVPC (state history).
+          - entity: sensor.esios_pvpc
+            name: Consumo (PVPC)
+            yaxis_id: eur
+            type: column
+            color: "#f0524a"
+            opacity: 0.7
+            float_precision: 6
+            group_by:
+              func: last
+              duration: 1h
+          # Consumo — tramo futuro: atributos price_XXh / price_next_day_XXh.
+          - entity: sensor.esios_pvpc
+            name: Consumo (PVPC) (previsión)
+            yaxis_id: eur
+            type: column
+            color: "#f0524a"
+            opacity: 0.7
+            float_precision: 6
+            show:
+              in_header: false
+            data_generator: |
+              const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+              const out = [];
+              for (const [k, v] of Object.entries(entity.attributes)) {
+                const m = k.match(/^price_(?:next_day_)?(\d+)h$/);
+                if (!m) continue;
+                const day = k.includes('next_day') ? 1 : 0;
+                out.push([t0.getTime() + day * 86400e3 + (+m[1]) * 3600e3, +v]);
+              }
+              return out.filter(p => p[0] > Date.now()).sort((a, b) => a[0] - b[0]);
+          # Vertido — tramo pasado: histórico del sensor (el atributo `hourly`
+          # solo cubre el horizonte del plan, no el pasado del día).
+          - entity: sensor.deye_smart_energy_manager_precio_de_excedentes
+            name: Vertido a red
+            yaxis_id: eur
+            type: line
+            color: "#2f80ed"
+            stroke_width: 2.5
+            float_precision: 6
+            extend_to: false
+            group_by:
+              func: last
+              duration: 1h
+          # Vertido — tramo futuro: atributo `hourly` (horizonte del plan).
+          - entity: sensor.deye_smart_energy_manager_precio_de_excedentes
+            name: Vertido a red (previsión)
+            yaxis_id: eur
+            type: line
+            color: "#2f80ed"
+            stroke_width: 2.5
+            float_precision: 6
+            show:
+              in_header: false
+            data_generator: |
+              const h = entity.attributes.hourly || {};
+              return Object.entries(h)
+                .map(([t, v]) => [new Date(t).getTime(), +v])
+                .sort((a, b) => a[0] - b[0]);
+  - type: grid
+    column_span: 2
+    cards:
+      - type: heading
+        heading: Precio ahora y modo de gestión
+        icon: mdi:currency-eur
+        grid_options:
+          columns: full
+      - type: entities
+        title: Precios y gestión
+        grid_options:
+          columns: full
+        entities:
+          - entity: sensor.esios_pvpc
+            name: Consumo (PVPC 2.0TD)
+            icon: mdi:currency-eur
+          - entity: sensor.deye_smart_energy_manager_precio_de_excedentes
+            name: Vertido a red
+            icon: mdi:transmission-tower-export
+          - type: attribute
+            entity: sensor.esios_pvpc
+            attribute: period
+            name: Peaje actual
+            icon: mdi:clock-outline
+          - type: attribute
+            entity: sensor.esios_pvpc
+            attribute: min_price
+            name: Mínimo hoy
+            suffix: €/kWh
+            icon: mdi:arrow-down
+          - type: attribute
+            entity: sensor.esios_pvpc
+            attribute: max_price
+            name: Máximo hoy
+            suffix: €/kWh
+            icon: mdi:arrow-up
+          - type: attribute
+            entity: sensor.esios_pvpc
+            attribute: next_better_price
+            name: Próxima hora más barata
+            suffix: €/kWh
+            icon: mdi:clock-fast
+          - type: attribute
+            entity: sensor.deye_smart_energy_manager_precio_de_excedentes
+            attribute: source
+            name: Fuente precio vertido
+            icon: mdi:database-outline
+          - type: section
+            label: Gestión batería
+          - entity: select.deye_smart_energy_manager_modo
+            name: Modo DSEM (auto / manual)
+            icon: mdi:tune-variant
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_time_of_use
+            name: Time of Use (TOU)
+            icon: mdi:clock-time-four-outline
+          - entity: switch.deye_sun_15k_sg05lp3_eu_sm2_battery_grid_charging
+            name: Carga desde red
+            icon: mdi:transmission-tower
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_work_mode
+            name: Modo de trabajo
+            icon: mdi:export
+          - entity: sensor.deye_smart_energy_manager_proxima_accion_del_plan
+            name: Acción actual del plan
+            icon: mdi:calendar-clock
+          - entity: sensor.deye_smart_energy_manager_estado_del_optimizador
+            name: Estado optimizador
+            icon: mdi:brain
+      - type: markdown
+        grid_options:
+          columns: full
+        content: >-
+          **Automático** (`auto`): DSEM conmuta «Carga desde red» dentro de las
+          franjas TOU cuya fuente sea Grid/Both. **Manual**: el inversor sigue
+          las franjas tal cual — fuente `Grid` carga desde red hasta el SOC
+          objetivo; `Disabled` deja descargar la batería para cubrir el consumo.
+  - type: grid
+    column_span: 4
+    cards:
+      - type: heading
+        heading: Programación de franjas (TOU)
+        icon: mdi:clock-time-four-outline
+        grid_options:
+          columns: full
+      - type: entities
+        title: Inicio
+        grid_options:
+          columns: 12
+        entities:
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_1_time
+            name: Franja 1
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_2_time
+            name: Franja 2
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_3_time
+            name: Franja 3
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_4_time
+            name: Franja 4
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_5_time
+            name: Franja 5
+          - entity: time.deye_sun_15k_sg05lp3_eu_sm2_program_6_time
+            name: Franja 6
+      - type: entities
+        title: Fuente de carga
+        grid_options:
+          columns: 12
+        entities:
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_1_charging
+            name: Franja 1
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_2_charging
+            name: Franja 2
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_3_charging
+            name: Franja 3
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_4_charging
+            name: Franja 4
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_5_charging
+            name: Franja 5
+          - entity: select.deye_sun_15k_sg05lp3_eu_sm2_program_6_charging
+            name: Franja 6
+      - type: entities
+        title: SOC objetivo (%)
+        grid_options:
+          columns: 12
+        entities:
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_1_soc
+            name: Franja 1
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_2_soc
+            name: Franja 2
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_3_soc
+            name: Franja 3
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_4_soc
+            name: Franja 4
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_5_soc
+            name: Franja 5
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_6_soc
+            name: Franja 6
+      - type: entities
+        title: Potencia (W)
+        grid_options:
+          columns: 12
+        entities:
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_1_power
+            name: Franja 1
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_2_power
+            name: Franja 2
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_3_power
+            name: Franja 3
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_4_power
+            name: Franja 4
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_5_power
+            name: Franja 5
+          - entity: number.deye_sun_15k_sg05lp3_eu_sm2_program_6_power
+            name: Franja 6
+      - type: markdown
+        grid_options:
+          columns: full
+        content: >-
+          Cada franja rige desde su hora de inicio hasta la siguiente (la
+          última cubre la madrugada). **Carga de red**: fuente `Grid`/`Both` +
+          SOC objetivo alto en horas baratas. **Descarga**: fuente `Disabled`
+          + SOC objetivo bajo — la batería cubre el consumo en horas caras.

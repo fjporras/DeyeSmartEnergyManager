@@ -21,7 +21,9 @@ from .const import (
     CONF_ENERGY_EXPORT_ENTITY,
     CONF_ENERGY_IMPORT_ENTITY,
     CONF_EV_CURRENT_ENTITY,
+    CONF_EV_DETECT_W,
     CONF_EV_DISCHARGE_MAX_W,
+    CONF_EV_METER_ENTITY,
     CONF_EV_POWER_ENTITY,
     CONF_EV_STATE_ENTITY,
     CONF_EXPORT_PRICE_EUR_KWH,
@@ -72,7 +74,9 @@ from .const import (
     DEFAULT_ENERGY_EXPORT_ENTITY,
     DEFAULT_ENERGY_IMPORT_ENTITY,
     DEFAULT_EV_CURRENT_ENTITY,
+    DEFAULT_EV_DETECT_W,
     DEFAULT_EV_DISCHARGE_MAX_W,
+    DEFAULT_EV_METER_ENTITY,
     DEFAULT_EV_POWER_ENTITY,
     DEFAULT_EV_STATE_ENTITY,
     DEFAULT_EXPORT_PRICE_EUR_KWH,
@@ -274,6 +278,9 @@ class DsemConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         vol.Optional(CONF_EV_POWER_ENTITY): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="sensor")
                         ),
+                        vol.Optional(CONF_EV_METER_ENTITY): selector.EntitySelector(
+                            selector.EntitySelectorConfig(domain="sensor")
+                        ),
                     }
                 ),
                 {
@@ -286,6 +293,7 @@ class DsemConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_EV_STATE_ENTITY: DEFAULT_EV_STATE_ENTITY,
                     CONF_EV_CURRENT_ENTITY: DEFAULT_EV_CURRENT_ENTITY,
                     CONF_EV_POWER_ENTITY: DEFAULT_EV_POWER_ENTITY,
+                    CONF_EV_METER_ENTITY: DEFAULT_EV_METER_ENTITY,
                 },
             ),
             errors=errors,
@@ -377,6 +385,9 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                         vol.Optional(CONF_EV_POWER_ENTITY): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="sensor")
                         ),
+                        vol.Optional(CONF_EV_METER_ENTITY): selector.EntitySelector(
+                            selector.EntitySelectorConfig(domain="sensor")
+                        ),
                         vol.Required(CONF_BATTERY_USABLE_KWH): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=1,
@@ -441,6 +452,15 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                             )
                         ),
                         vol.Required(CONF_EV_DISCHARGE_MAX_W): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=0,
+                                max=24000,
+                                step=50,
+                                mode=selector.NumberSelectorMode.BOX,
+                                unit_of_measurement="W",
+                            )
+                        ),
+                        vol.Required(CONF_EV_DETECT_W): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=0,
                                 max=24000,
@@ -592,6 +612,9 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                     CONF_EV_POWER_ENTITY: options.get(CONF_EV_POWER_ENTITY)
                     or self.config_entry.data.get(CONF_EV_POWER_ENTITY)
                     or DEFAULT_EV_POWER_ENTITY,
+                    CONF_EV_METER_ENTITY: options.get(CONF_EV_METER_ENTITY)
+                    or self.config_entry.data.get(CONF_EV_METER_ENTITY)
+                    or DEFAULT_EV_METER_ENTITY,
                     CONF_BATTERY_USABLE_KWH: options.get(
                         CONF_BATTERY_USABLE_KWH, DEFAULT_BATTERY_USABLE_KWH
                     ),
@@ -611,6 +634,9 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                     ),
                     CONF_EV_DISCHARGE_MAX_W: options.get(
                         CONF_EV_DISCHARGE_MAX_W, DEFAULT_EV_DISCHARGE_MAX_W
+                    ),
+                    CONF_EV_DETECT_W: options.get(
+                        CONF_EV_DETECT_W, DEFAULT_EV_DETECT_W
                     ),
                     CONF_CHARGE_EFFICIENCY: options.get(
                         CONF_CHARGE_EFFICIENCY, DEFAULT_CHARGE_EFFICIENCY

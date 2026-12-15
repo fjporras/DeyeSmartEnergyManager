@@ -186,9 +186,18 @@ TOU que gobierna ese momento se convierte en descarga — suelo =
 `reserve_soc_pct` y cap de potencia = este tope (si ya era de descarga,
 el cap sube al menos al tope; ventanas de carga `Grid` intactas). Al
 acabar la sesión la tabla vuelve al plan sola. Pensado para el patrón
-"llegada ~16:00 → el coche come de FV + batería hasta el tope". Ojo:
-requiere que la entidad de estado del cargador (`ev_state_entity`)
-funcione — con la telemetría Tuya caída el override no se activa.
+"llegada ~16:00 → el coche come de FV + batería hasta el tope".
+
+**Detección residual de sesión** (`ev_meter_entity` + `ev_detect_w`,
+por defecto 1.500 W): el medidor Fronius cubre solo la rama casa, así
+que `load_power(Deye) − medidor` expone el consumo del VE — la sesión
+se detecta aunque la telemetría Tuya del cargador esté caída, que es
+su estado habitual. Histéresis de 3 evaluaciones (ON ≥ umbral, OFF ≤
+umbral/2). Caveats: el residual incluye también la aerotermia y
+cualquier carga fuera del scope del medidor (un pico sostenido de
+aerotermia puede marcar sesión — el efecto es benigno: la batería
+sirve el nudo igualmente), y solo funciona **conectado a red** — en
+isla el VE tira de la acometida, invisible para `load_power`.
 
 El **latch de SOC** se conserva para islas residuales: si `off_grid`
 quedó ON (p.ej. una isla manual) y el SOC baja del "Battery Restart
