@@ -30,14 +30,17 @@ Writable surface (all gated by mode + ``enable_control``):
     top-up charges at ~1 A instead of the fixed 28 A the switch alone
     would apply. A DSEM-owned value is restored to the default when
     the slot is no longer ``charge_grid``.
-  * ``off_grid`` guard — ON only while the plan expects the battery to
-    serve the load (``discharge`` slots), OFF otherwise because it
-    blocks grid charging. Verified live: this inverter only discharges
-    to the house load when ``off_grid`` is ON. Writes additionally
-    require the same demand for OFFGRID_WRITE_PERSIST_EVALS
-    consecutive evaluations (anti-flap hysteresis), and an EV-session
-    latch forces OFF once the SOC reaches ``reserve_soc_pct`` while
-    the car charges, holding it until the session ends.
+  * ``tou_discharge`` guard — writes the plan onto the 6 TOU programs:
+    a low ``program_soc`` floor in ``discharge`` windows lets the
+    battery serve the common node (house + EV) with meter ≈ 0, a 99 %
+    floor blocks it elsewhere, ``charge_grid`` windows get a SOC
+    ceiling + ``Grid`` source. Discharge no longer opens the relay
+    (nodo-común model, docs/DESIGN_ONGRID_DISCHARGE_TOU.md).
+  * ``off_grid`` guard — re-profiled to protector role: engages only
+    on grid-quality faults, keeps the SOC latch for residual/manual
+    islands and the safety floor. Writes additionally require the same
+    demand for OFFGRID_WRITE_PERSIST_EVALS consecutive evaluations
+    (anti-flap hysteresis), bypassed by protective OFF writes.
 
 Safety gates (all must pass before any service call):
   * mode in CONTROL_MODES and ``enable_control`` option on
@@ -86,9 +89,9 @@ from .const import (
 )
 from .model import (
     ACTION_CHARGE_GRID,
-    ACTION_DISCHARGE,
     EnergySnapshot,
 )
+from .tou import TOU_NUM_PROGRAMS, plan_to_programs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -146,6 +149,14 @@ MANUAL_SAFETY_SOC_PCT = 20.0
 # evaluations (~N min at the 60 s cadence); a pending OFF at/below
 # the SOC floor bypasses it together with the write rate limit.
 OFFGRID_WRITE_PERSIST_EVALS = 8
+
+# TOU table writer (nodo-común model): the desired table must stay
+# stable for ``TOU_WRITE_PERSIST_EVALS`` consecutive evaluations before
+# it is written — a single plan tick never rewrites the table — and
+# each evaluation writes at most ``TOU_MAX_WRITES_PER_EVAL`` deviating
+# fields (full-table convergence in ~4 evals at the 15-min cadence).
+TOU_WRITE_PERSIST_EVALS = 4
+TOU_MAX_WRITES_PER_EVAL = 8
 
 # Grid-fault hold: the neutral-incident sensor can only measure the
 # unbalance while the house is grid-connected — the moment the guard
@@ -997,6 +1008,206 @@ async def _charge_current_guard(
     return "cc_write_failed"
 
 
+async def async_apply_tou_discharge_guard(
+    hass: HomeAssistant, entry, coordinator, snapshot: EnergySnapshot
+) -> str | None:
+    """Write the energy plan onto the 6 TOU programs (nodo-común model).
+
+    With the grid present the Deye's TOU table governs battery discharge:
+    a low ``program_soc`` floor lets the battery serve the common node
+    (house + EV, meter ≈ 0 via Zero Export To CT); a 99 % floor blocks
+    it. This guard replaces the relay/island as the discharge executor
+    (docs/DESIGN_ONGRID_DISCHARGE_TOU.md).
+
+    Behaviour:
+      * computes the desired 6-program table from the plan
+        (``plan_to_programs``); ``backup`` mode raises the discharge
+        floor to ``backup_reserve_pct``.
+      * the desired table must persist ``TOU_WRITE_PERSIST_EVALS``
+        evaluations before any write (anti-flap); each evaluation writes
+        at most ``TOU_MAX_WRITES_PER_EVAL`` deviating fields.
+      * the user's previous table is snapshotted on first activation and
+        restored when leaving executor modes (same rollback mechanism
+        as the PVPC-conflict manager).
+      * same safety gates: executor mode + enable_control, complete
+        snapshot, startup grace, backoff after write failures.
+
+    Returns a short status for ``plan_meta['tou_discharge']``; ``None``
+    when inactive. Never raises.
+    """
+    try:
+        return await _tou_discharge_guard(hass, entry, coordinator, snapshot)
+    except Exception as err:  # noqa: BLE001 - control must never break updates
+        _LOGGER.warning("DSEM tou-discharge error: %s", err)
+        return None
+
+
+def _tou_write_targets(prefix: str, desired) -> list[tuple]:
+    """Flatten the desired table into per-entity write candidates.
+
+    Each tuple: (entity_id, domain, service, params, want).
+    """
+    out = []
+    for i, fields in enumerate(desired, start=1):
+        t, soc, power, charging, volt = fields
+        out += [
+            (f"time.{prefix}_program_{i}_time", "time", "set_value",
+             {"time": t}, t),
+            (f"number.{prefix}_program_{i}_soc", "number", "set_value",
+             {"value": soc}, soc),
+            (f"number.{prefix}_program_{i}_power", "number", "set_value",
+             {"value": power}, power),
+            (f"number.{prefix}_program_{i}_voltage", "number", "set_value",
+             {"value": volt}, volt),
+            (f"select.{prefix}_program_{i}_charging", "select",
+             "select_option", {"option": charging}, charging),
+        ]
+    return out
+
+
+def _tou_restore_params(domain: str, service: str, raw: str) -> dict:
+    """Rebuild service params from a snapshotted entity state."""
+    if service == "select_option":
+        return {"option": raw}
+    if domain == "time":
+        return {"time": raw[:5]}
+    return {"value": float(raw)}
+
+
+async def _tou_discharge_guard(
+    hass: HomeAssistant, entry, coordinator, snapshot: EnergySnapshot
+) -> str | None:
+    active = (
+        coordinator.mode in CONTROL_MODES
+        and entry.options.get(CONF_ENABLE_CONTROL, False)
+    )
+    store = hass.data.setdefault(DOMAIN, {})
+    prev_key = f"{DOMAIN}_tou_prev_{entry.entry_id}"
+
+    if not active:
+        coordinator._tou_pending = None
+        coordinator._tou_persist = 0
+        prev = store.pop(prev_key, None)
+        if prev:
+            restored = 0
+            for eid, domain, service, raw in prev:
+                try:
+                    params = _tou_restore_params(domain, service, raw)
+                except (TypeError, ValueError):
+                    continue
+                if await _write_entity_and_verify(
+                    hass, eid, domain, service,
+                    {"entity_id": eid, **params}, raw,
+                ):
+                    restored += 1
+            _LOGGER.info(
+                "DSEM tou: restored %d user program fields", restored
+            )
+            return f"tou_restored:{restored}"
+        return None
+
+    plan = coordinator.plan
+    if plan is None or not plan.slots:
+        return "tou_no_plan"
+    if snapshot.missing_entities or snapshot.stale_entities:
+        return "tou_unsafe_data"
+    prefix = coordinator._entity_prefix()
+    if not prefix:
+        return "tou_no_prefix"
+    if hass.states.get(f"time.{prefix}_program_1_time") is None:
+        return "tou_no_entities"
+    now = dt_util.now()
+    backoff = getattr(coordinator, "_tou_backoff_until", None)
+    if backoff and now < backoff:
+        return "tou_backoff"
+    ready_at = getattr(coordinator, "_control_ready_at", None)
+    if ready_at and now < ready_at:
+        return "tou_startup_grace"
+
+    # Discharge windows floor at the effective reserve — elevated in
+    # ``backup`` mode to the outage reserve.
+    reserve = float(
+        entry.options.get(CONF_RESERVE_SOC_PCT, DEFAULT_RESERVE_SOC_PCT)
+    )
+    if coordinator.mode == MODE_BACKUP:
+        reserve = max(
+            reserve,
+            float(
+                entry.options.get(
+                    CONF_BACKUP_RESERVE_PCT, DEFAULT_BACKUP_RESERVE_PCT
+                )
+            ),
+        )
+    desired = tuple(
+        (p["time"], round(p["soc"], 1), round(p["power"], 1),
+         p["charging"], round(p["voltage"], 1))
+        for p in plan_to_programs(plan, reserve)
+    )
+    targets = _tou_write_targets(prefix, desired)
+
+    # Live diff: what actually needs writing?
+    pending_writes = []
+    saw_unavail = False
+    for eid, domain, service, params, want in targets:
+        st = hass.states.get(eid)
+        if st is None or st.state.lower() in _UNAVAIL:
+            saw_unavail = True
+            continue
+        if not _state_matches(st.state, want):
+            pending_writes.append((eid, domain, service, params, want))
+    if not pending_writes:
+        coordinator._tou_pending = None
+        coordinator._tou_persist = 0
+        return "tou_ok_unavail" if saw_unavail else "tou_ok"
+
+    # Anti-flap: the desired table must be stable for N evaluations.
+    pending = getattr(coordinator, "_tou_pending", None)
+    count = getattr(coordinator, "_tou_persist", 0)
+    count = count + 1 if pending == desired else 1
+    coordinator._tou_pending = desired
+    coordinator._tou_persist = count
+    if count < TOU_WRITE_PERSIST_EVALS:
+        return f"tou_pending:{count}"
+
+    # First activation: snapshot the user's table for rollback. Only
+    # (entity, domain, service, raw state) is kept — restore params are
+    # derived from the saved state at restore time.
+    if prev_key not in store:
+        store[prev_key] = [
+            (eid, domain, service, st.state)
+            for eid, domain, service, _params, _want in targets
+            if (st := hass.states.get(eid)) is not None
+            and st.state.lower() not in _UNAVAIL
+        ]
+
+    written = failed = 0
+    for eid, domain, service, params, want in \
+            pending_writes[:TOU_MAX_WRITES_PER_EVAL]:
+        ok = await _write_entity_and_verify(
+            hass, eid, domain, service, {"entity_id": eid, **params}, want
+        )
+        if ok:
+            written += 1
+        else:
+            failed += 1
+    coordinator._tou_last_write = now
+    if failed:
+        failures = getattr(coordinator, "_tou_failures", 0) + 1
+        coordinator._tou_failures = failures
+        if failures >= 3:
+            coordinator._tou_backoff_until = now + timedelta(
+                seconds=CONTROL_BACKOFF_S
+            )
+            _LOGGER.error(
+                "DSEM tou: %d consecutive failed write evals — backoff %ds",
+                failures, CONTROL_BACKOFF_S,
+            )
+            return "tou_write_failed_backoff"
+        return f"tou_write_failed:{written}/{written + failed}"
+    coordinator._tou_failures = 0
+    return f"tou_written:{written}"
+
+
 async def async_apply_offgrid_guard(
     hass: HomeAssistant,
     entry,
@@ -1087,15 +1298,16 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     ready_at = getattr(coordinator, "_control_ready_at", None)
     if ready_at and now < ready_at:
         return "og_startup_grace"
-    plan = coordinator.plan
-    if plan is None or plan.current_slot is None:
-        return "og_no_plan"
     if snapshot.missing_entities or snapshot.stale_entities:
         return "og_unsafe_data"
     if not entity_id:
         return "og_no_entity"
 
-    want_on = plan.current_slot.action == ACTION_DISCHARGE
+    # Re-profiled role (nodo-común model): discharge no longer goes
+    # through the relay — the TOU table governs it (``tou_discharge``
+    # guard). ``off_grid`` only engages on a grid-quality fault or a
+    # manual island the guard then releases when safe.
+    want_on = False
     state = hass.states.get(entity_id)
     if state is None or state.state.lower() in _UNAVAIL:
         return "og_unavailable"
@@ -1170,23 +1382,6 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
             coordinator._grid_fault_seen = False
             coordinator._grid_fault_clear_since = None
 
-    # Backup reserve gate: in ``backup`` mode the island never engages
-    # below ``backup_reserve_pct`` — the stored energy belongs to the
-    # outage reserve, not to discharge cycles. A live grid-quality
-    # fault still wins (load safety over reserve economics).
-    backup_hold = False
-    if coordinator.mode == MODE_BACKUP and soc is not None:
-        backup_floor = float(
-            entry.options.get(
-                CONF_BACKUP_RESERVE_PCT, DEFAULT_BACKUP_RESERVE_PCT
-            )
-        )
-        backup_hold = (
-            soc < backup_floor and not (grid_fault or fault_hold)
-        )
-        if backup_hold:
-            want_on = False
-
     if want_on:
         # Do not fight the outage automation: if the grid voltage is
         # genuinely absent the island logic owns this switch. NOTE the
@@ -1214,8 +1409,6 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
         coordinator._offgrid_failures = 0
         if low_soc:
             return "og_low_soc"
-        if backup_hold:
-            return "og_backup_floor"
         if soc_latch:
             return "og_soc_hold"
         if grid_fault:
@@ -1240,7 +1433,7 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
     bypass = (
         state.state == "on"
         and not want_on
-        and (low_soc or soc_latch or backup_hold)
+        and (low_soc or soc_latch)
     ) or (
         state.state == "off" and want_on and (grid_fault or fault_hold)
     )
@@ -1271,10 +1464,7 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
             store[marker] = True
         else:
             store.pop(marker, None)
-        _LOGGER.info(
-            "DSEM off-grid: %s -> %s (plan action %s)",
-            entity_id, want, plan.current_slot.action,
-        )
+        _LOGGER.info("DSEM off-grid: %s -> %s", entity_id, want)
         return f"og_written:{want}"
     failures = getattr(coordinator, "_offgrid_failures", 0) + 1
     coordinator._offgrid_failures = failures
@@ -1293,7 +1483,17 @@ async def _offgrid_guard(hass, entry, coordinator, snapshot) -> str | None:
 def _state_matches(actual: str, want) -> bool:
     """Compare a state string to a string or numeric target."""
     if isinstance(want, str):
-        return actual.strip().lower() == want.strip().lower()
+        a, w = actual.strip().lower(), want.strip().lower()
+        if ":" in a and ":" in w:
+            # Time fields may report HH:MM:SS while the write is HH:MM.
+            return a[:5] == w[:5]
+        if a == w:
+            return True
+        # Numeric targets saved as strings ("99" vs a live "99.0").
+        try:
+            return abs(float(actual) - float(want)) < 0.51
+        except (TypeError, ValueError):
+            return False
     try:
         return abs(float(actual) - float(want)) < 0.51
     except (TypeError, ValueError):

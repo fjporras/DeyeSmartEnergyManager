@@ -134,9 +134,9 @@ configurable). En la práctica:
 - Si el SOC cae por debajo (descarga residual, corte previo), el plan
   **compra de red para restaurar la reserva** (`soc_reserve_charge`) —
   a cualquier precio, porque la reserva es protección, no economía.
-- La guardia off_grid impide la isla bajo el suelo (`og_backup_floor`);
-  solo un fallo real de red (sensor de neutro) puede islarla — la
-  seguridad de cargas prima sobre la reserva.
+- La reserva se materializa en la tabla TOU: las ventanas de descarga
+  escriben `program_soc = backup_reserve_pct`, así la batería solo
+  baja de ahí en un corte real (cuando la isla salta por seguridad).
 - El excedente FV se almacena con normalidad (hasta `soc_max_pct`).
 
 Recomendado si los cortes son frecuentes. El suelo de seguridad
@@ -160,12 +160,11 @@ inviable, avisa (`soc_target_not_reached`).
 Ejemplo de uso: "quiero la batería al 90 % a las 18:00" antes de un pico
 de precio o de un posible corte programado.
 
-⚠️ Ojo con los **programas TOU del inversor**: cada ventana TOU tiene su
-propio SOC objetivo y el inversor deja de cargar al alcanzarlo. Si un
-programa clava el SOC en 70 %, un `target_soc` de 90 % puede no llegar
-aunque el switch de carga esté activado. Se recomienda poner los
-programas que coincidan con ventanas de carga a fuente `Both`/`Grid` y
-SOC alto (100 %).
+ℹ️ Los **programas TOU** ya no son un obstáculo: en modos ejecutores la
+guardia `tou_discharge` escribe la tabla completa según el plan — las
+ventanas de carga quedan con fuente `Grid` y techo = SOC objetivo del
+slot, así un `target_soc` de 90 % escribe programas al 90 %. Al salir
+del modo ejecutor se restaura la tabla previa del usuario.
 
 ### Detección del cargador VE
 
@@ -176,23 +175,17 @@ DSEM lee el cargador del coche (por defecto el dé EV Charger vía
 de potencia, la estima como `A × 230 V`).
 
 Cuando el VE carga, esa potencia se suma a la previsión de consumo del
-plan — los slots dejan de subestimar la demanda de la vivienda. Y hay
-un efecto físico importante: como el cargador cuelga del puerto **Load**
-del Deye, con `off_grid` ON la batería alimenta **todo**, VE incluido
-(~3–6 kW extra de descarga). El optimizador lo sabe: en horas baratas
-mantiene `off_grid` OFF (`hold_for_expensive`) para que el VE lo pague
-la red, y reserva la batería para las horas caras.
+plan — los slots dejan de subestimar la demanda de la vivienda. Con la
+topología actual (VE aguas arriba del relé, en el nodo común) la
+descarga on-grid lo cubre igual que a la casa: el lazo Zero Export To
+CT lee la demanda del coche y el Deye empuja batería/FV al nudo.
 
-Si el plan sale de isla con el SOC por debajo del umbral — durante
-una carga VE, o por drenaje nocturno normal — o el SOC llega al
-suelo de reserva (`reserve_soc_pct`), lo que ocurra primero, la
-guardia `off_grid` pasa a OFF y **se mantiene OFF hasta que el SOC
-se recupere al "Battery Restart SOC" del inversor**
-(`number.*_battery_restart_soc`, 50 % aquí; si la entidad falta se
-usa 50 % por defecto). Sin ese latch, el plan alternaba isla/red
-cada ~10–25 min re-cargando desde red lo que la batería acababa de
-gastar — con el VE enchufado, o incluso sin él (incidentes
-28/29-11, ~20 ciclos en una noche).
+El **latch de SOC** se conserva para islas residuales: si `off_grid`
+quedó ON (p.ej. una isla manual) y el SOC baja del "Battery Restart
+SOC" del inversor (`number.*_battery_restart_soc`, 50 % aquí; si la
+entidad falta se usa 50 % por defecto), la guardia escribe OFF y **se
+mantiene OFF hasta que el SOC se recupere** — el relé no vuelve a
+cerrar en vaivén.
 
 **Override de calidad de red** (`grid_fault_entity`, por defecto
 `binary_sensor.incidencia_neutro`): mientras ese sensor esté ON la
@@ -214,14 +207,15 @@ noche del 1-12 produjo ~100 conmutaciones de isla/red).
 
 ## 4. Qué escribe realmente el ejecutor
 
-Con un modo ejecutor activo, DSEM toca **solo tres superficies**, un
+Con un modo ejecutor activo, DSEM toca **solo cuatro superficies**, un
 cambio por entidad y ciclo (mínimo 10 min entre escrituras):
 
 | Superficie | Qué hace |
 |---|---|
+| **Tabla TOU** (`time/number/select.program_N_*`) | La guardia `tou_discharge` mapea el plan a las 6 ventanas del inversor: descarga → `program_soc` = reserva (la batería sirve el nudo, contador ≈0 vía Zero Export To CT); carga → `charging=Grid` + techo SOC del slot; bloqueo → `program_soc` = 99 %. Máx. 8 campos por ciclo, tabla previa restaurada al salir del modo ejecutor. Es la vía de descarga desde v0.10.0 (modelo nodo-común). |
 | `switch.battery_grid_charging` | ON cuando el plan pide `charge_grid`; OFF el resto. El inversor decide potencia y ritmo. |
-| Guardia de exportación (`work_mode`, `export_surplus`, `zero_export_power`) | Mantiene cero vertido en todos los modos salvo `auto_export`, que configura `Export First` + vertido ON. |
-| Guardia `off_grid` | ON solo en horas de descarga (es la única vía para que la batería sirva la carga); OFF el resto, porque ON bloquea la carga desde red. Cada cambio exige ~8 min de demanda estable (histéresis anti-parpadeo). |
+| Guardia de exportación (`work_mode`, `export_surplus`, `zero_export_power`) | Mantiene cero vertido en todos los modos salvo `auto_export`/`economic`, que configuran `Export First` + vertido ON. |
+| Guardia `off_grid` | **Rol protector**: ya no ejecuta descargas. Fuerza isla solo con el sensor de calidad de red activo y libera islas residuales/manuales cuando es seguro (al instante con SOC ≤ 20 %). |
 
 Lo que **nunca** toca: protecciones del inversor (`*_protection_*`,
 SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
@@ -233,24 +227,29 @@ SOC shutdown/low, tensiones) ni el switch `microinverter_export_cut_off`
 - **Datos completos:** no escribe si falta alguna entidad o está caduca.
 - **Verificación:** lee la entidad tras cada escritura; 3 fallos
   seguidos → espera 30 min y notificación persistente.
+- **TOU anti-vaivén:** la tabla deseada debe ser idéntica durante 4
+  evaluaciones seguidas antes de tocar el primer campo, y cada ciclo
+  escribe como máximo 8 campos — los cambios de plan se propagan
+  gradualmente y sin tocar la tabla por un aleteo del plan.
+- **TOU rollback:** la tabla del usuario se guarda en la primera
+  activación y se restaura campo a campo al salir de los modos
+  ejecutores (`manual`/`shadow`/`safe` o al quitar `enable_control`).
 - **`off_grid` en isla:** si la tensión L1 baja de 150 V, DSEM cede el
   switch a la automatización de corte de red y no lo toca.
-- **`off_grid` anti-vaivén:** un cambio de estado solo se escribe si la
-  demanda se mantiene 8 evaluaciones seguidas (~8 min) — evita que el
-  plan parpadeando en el borde de la reserva cargue/descargue la
-  batería en círculo. La excepción: con SOC en el suelo físico el OFF
-  de protección se escribe al momento.
-- **`off_grid` y el VE:** si durante una carga VE el plan sale de
-  isla o el SOC llega a `reserve_soc_pct`, `off_grid` queda OFF
-  enganchado hasta que el SOC vuelva al "Battery Restart SOC" del
-  inversor (o hasta el fin de la sesión, si esa entidad falta) — el
-  coche pasa a la red y no vuelve a isla aunque el SOC se recupere
-  un poco a mitad de sesión.
+- **`off_grid` anti-vaivén:** una escritura de OFF sobre una isla
+  residual exige 8 evaluaciones seguidas (~8 min) de demanda estable.
+  La excepción: con SOC en el suelo físico el OFF de protección se
+  escribe al momento.
+- **`off_grid` latch de SOC:** una isla residual a SOC bajo queda OFF
+  enganchada hasta que el SOC vuelva al "Battery Restart SOC" del
+  inversor (50 % por defecto si la entidad falta) — el relé no cierra
+  en vaivén.
 - **Automatización PVPC legada:** la que cargaba en horas baratas se
   desactiva sola mientras haya un modo ejecutor y se restaura al volver
   a `shadow`/`manual`/`safe` o al quitar `enable_control`.
 - **Al salir:** al volver a un modo de solo lectura, DSEM restaura lo
-  que activó (`off_grid` a OFF, la automatización PVPC a su estado).
+  que activó (tabla TOU, `off_grid` a OFF, la automatización PVPC a su
+  estado).
 - **Suelo de seguridad en modos no ejecutores (`manual`/`shadow`/sin
   `enable_control`):** aunque ninguna guardia actúe, si `off_grid`
   está ON con SOC ≤ 20 % DSEM escribe OFF para reconectar la casa a

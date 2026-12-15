@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from dsem import control
@@ -58,6 +58,10 @@ class _Services:
             )
         elif domain == "number" and service == "set_value":
             self._states.map[params["entity_id"]] = str(params["value"])
+        elif domain == "time" and service == "set_value":
+            self._states.map[params["entity_id"]] = str(params["time"])
+        elif domain == "select" and service == "select_option":
+            self._states.map[params["entity_id"]] = params["option"]
 
 
 class _Hass:
@@ -116,46 +120,26 @@ def _env(
     return hass, _Entry(), _Coordinator(action), _snap(soc)
 
 
-def test_write_requires_stable_demand():
-    hass, entry, coord, snap = _env(switch="off", action="discharge")
+def test_island_release_requires_stable_demand():
+    # Nodo-común model: the plan never asks for the island — a manual
+    # island above the restart SOC is released only after the demand
+    # persists for OFFGRID_WRITE_PERSIST_EVALS evaluations.
+    hass, entry, coord, snap = _env(switch="on", action="discharge")
     for n in range(1, P):
         status = _run(hass, entry, coord, snap)
-        assert status == f"og_pending:on:{n}", status
+        assert status == f"og_pending:off:{n}", status
         assert hass.services.calls == []
-    assert _run(hass, entry, coord, snap) == "og_written:on"
-    assert hass.states.map[SWITCH] == "on"
-    marker = f"{DOMAIN}_offgrid_owned_{entry.entry_id}"
-    assert hass.data[DOMAIN][marker] is True
+    assert _run(hass, entry, coord, snap) == "og_written:off"
+    assert hass.states.map[SWITCH] == "off"
 
 
-def test_plan_flap_never_writes():
-    hass = _Hass({SWITCH: "on", VOLTAGE: "230"})
+def test_off_state_is_quiet():
+    # With no island and no fault the guard is inert — the plan's
+    # discharge slots no longer want the relay (TOU handles them).
+    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
     entry, coord = _Entry(), _Coordinator("discharge")
     snap = _snap()
     for _ in range(3 * P):
-        coord.plan = SimpleNamespace(
-            current_slot=SimpleNamespace(action="import")
-        )
-        assert _run(hass, entry, coord, snap) == "og_pending:off:1"
-        coord.plan = SimpleNamespace(
-            current_slot=SimpleNamespace(action="discharge")
-        )
-        assert _run(hass, entry, coord, snap) == "og_ok:on"
-    assert hass.services.calls == []
-
-
-def test_flap_in_off_state_never_writes():
-    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
-    entry, coord = _Entry(), _Coordinator("import")
-    snap = _snap()
-    for _ in range(3 * P):
-        coord.plan = SimpleNamespace(
-            current_slot=SimpleNamespace(action="discharge")
-        )
-        assert _run(hass, entry, coord, snap) == "og_pending:on:1"
-        coord.plan = SimpleNamespace(
-            current_slot=SimpleNamespace(action="import")
-        )
         assert _run(hass, entry, coord, snap) == "og_ok:off"
     assert hass.services.calls == []
 
@@ -171,7 +155,9 @@ def test_low_soc_off_bypasses_hysteresis_and_rate_limit():
     assert hass.states.map[SWITCH] == "off"
 
 
-def test_low_soc_blocks_want_on():
+def test_low_soc_reports_floor_status():
+    # Below the physical floor the guard reports og_low_soc even with
+    # nothing to write — the battery must not be drained further.
     hass, entry, coord, snap = _env(
         switch="off", action="discharge", soc=10.0
     )
@@ -179,19 +165,24 @@ def test_low_soc_blocks_want_on():
     assert hass.services.calls == []
 
 
-def test_grid_down_blocks_want_on():
+def test_grid_down_blocks_fault_island_on():
+    # A grid-quality fault wants the island, but with the grid
+    # genuinely dead the island logic owns the switch — no write.
     hass, entry, coord, snap = _env(
         switch="off", action="discharge", voltage="100"
     )
+    fault = "binary_sensor.test_neutral_fault"
+    coord.conf = {CONF_GRID_FAULT_ENTITY: fault}
+    hass.states.map[fault] = "on"
     assert _run(hass, entry, coord, snap) == "og_grid_down"
     assert hass.services.calls == []
 
 
 def test_persisted_demand_still_rate_limited():
-    hass, entry, coord, snap = _env(switch="off", action="discharge")
+    hass, entry, coord, snap = _env(switch="on", action="discharge")
     coord._offgrid_last_write = control.dt_util.now()
-    for _ in range(P):
-        _run(hass, entry, coord, snap)
+    for n in range(1, P):
+        assert _run(hass, entry, coord, snap) == f"og_pending:off:{n}"
     assert _run(hass, entry, coord, snap) == "og_rate_limited"
     assert hass.services.calls == []
 
@@ -259,86 +250,20 @@ def test_manual_safety_needs_soc_data():
     assert hass.services.calls == []
 
 
-def _backup_entry(reserve=80.0):
-    entry = _Entry()
-    if reserve is not None:
-        entry.options["backup_reserve_pct"] = reserve
-    return entry
-
-
-def test_backup_floor_blocks_island_below_reserve():
-    # Backup keeps an elevated outage reserve: SOC 60 < 80 means the
-    # island never engages even when the plan asks for discharge.
-    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
-    coord = _Coordinator("discharge", mode="backup")
-    assert (
-        _run(hass, _backup_entry(), coord, _snap(soc=60.0))
-        == "og_backup_floor"
-    )
-    assert hass.services.calls == []
-
-
-def test_backup_floor_releases_island_below_reserve():
-    # An island already ON below the backup floor is a protection
-    # release: the OFF write bypasses hysteresis and the rate limit.
-    hass = _Hass({SWITCH: "on", VOLTAGE: "230"})
-    coord = _Coordinator("discharge", mode="backup")
-    coord._offgrid_last_write = control.dt_util.now()
-    assert (
-        _run(hass, _backup_entry(), coord, _snap(soc=60.0))
-        == "og_written:off"
-    )
-    assert hass.states.map[SWITCH] == "off"
-
-
-def test_backup_floor_allows_island_above_reserve():
-    # Above the reserve the island works normally (margin optimization).
-    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
-    coord = _Coordinator("discharge", mode="backup")
-    entry = _backup_entry()
-    for n in range(1, P):
-        _run(hass, entry, coord, _snap(soc=85.0))
-    assert _run(hass, entry, coord, _snap(soc=85.0)) == "og_written:on"
-    assert hass.states.map[SWITCH] == "on"
-
-
-def test_backup_floor_default_is_80():
-    # Without the option the default backup reserve is 80 %.
-    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
-    coord = _Coordinator("discharge", mode="backup")
-    assert (
-        _run(hass, _backup_entry(None), coord, _snap(soc=79.0))
-        == "og_backup_floor"
-    )
-    assert hass.services.calls == []
-
-
-def test_backup_floor_does_not_apply_in_auto():
-    # The elevated floor is exclusive to ``backup``: at SOC 60 `auto`
-    # islands normally (regular floor is 35 %).
-    hass = _Hass({SWITCH: "off", VOLTAGE: "230"})
-    coord = _Coordinator("discharge", mode="auto")
-    for n in range(1, P):
-        _run(hass, _backup_entry(), coord, _snap(soc=60.0))
-    assert _run(hass, _backup_entry(), coord, _snap(soc=60.0)) == (
-        "og_written:on"
-    )
-    assert hass.states.map[SWITCH] == "on"
-
-
 def test_state_match_resets_pending():
-    hass, entry, coord, snap = _env(switch="off", action="discharge")
+    hass, entry, coord, snap = _env(switch="on", action="discharge")
     for _ in range(3):
         _run(hass, entry, coord, snap)
-    hass.states.map[SWITCH] = "on"  # external write mid-persistence
-    assert _run(hass, entry, coord, snap) == "og_ok:on"
+    hass.states.map[SWITCH] = "off"  # external write mid-persistence
+    assert _run(hass, entry, coord, snap) == "og_ok:off"
     assert coord._offgrid_pending_count == 0
 
 
 def test_soc_latch_holds_off_until_soc_recovers():
     # No restart-SOC entity: the latch falls back to the 50 %
-    # default release. Reaching the reserve floor arms it even
-    # without a plan flip, and only the SOC recovery releases it.
+    # default release. A residual island below the reserve floor
+    # arms it; only the SOC recovery releases it — and under the
+    # nodo-común model the island never comes back on its own.
     hass, entry, coord, snap = _env(
         switch="on", action="discharge", soc=40.0
     )
@@ -352,69 +277,48 @@ def test_soc_latch_holds_off_until_soc_recovers():
     for _ in range(2 * P):
         assert _run(hass, entry, coord, snap) == "og_soc_hold"
     assert hass.states.map[SWITCH] == "off"
-    # SOC recovered past the default release: island may return.
+    # SOC recovered past the default release: the latch clears and
+    # the switch simply stays off (the plan never asks for island).
     coord._offgrid_last_write = None
     snap = _snap(soc=60.0, ev_state="sleep")
-    for _ in range(P - 1):
-        assert _run(hass, entry, coord, snap).startswith("og_pending:on")
-    assert _run(hass, entry, coord, snap) == "og_written:on"
-    assert hass.states.map[SWITCH] == "on"
+    assert _run(hass, entry, coord, snap) == "og_ok:off"
+    assert hass.states.map[SWITCH] == "off"
 
 
-def test_soc_latch_arms_on_plan_flip_without_ev():
-    # Overnight-cycling scenario: no EV at all, islanded at SOC
-    # below restart SOC and the plan leaves discharge — the latch
-    # pins OFF until the battery recovers instead of bouncing
-    # back to island minutes later.
+def test_soc_latch_blocks_island_below_restart_soc():
+    # Overnight-cycling scenario: a residual island at SOC below
+    # restart SOC is pinned OFF until the battery recovers instead
+    # of bouncing back minutes later.
     hass, entry, coord, snap = _env(
         switch="on", action="discharge", soc=41.0, restart="50"
     )
     snap = _snap(soc=41.0)
-    assert _run(hass, entry, coord, snap) == "og_ok:on"
-    # Plan flips to a charge slot while on island: bypass write + arm.
-    coord.plan = SimpleNamespace(
-        current_slot=SimpleNamespace(action="charge_grid")
-    )
     assert _run(hass, entry, coord, snap) == "og_written:off"
     assert hass.states.map[SWITCH] == "off"
-    # Plan flips back to discharge below restart SOC: latched,
-    # no 23-minute ON/OFF limit cycle.
-    coord.plan = SimpleNamespace(
-        current_slot=SimpleNamespace(action="discharge")
-    )
+    # Below restart SOC: latched, no limit cycle.
     snap = _snap(soc=43.0)
     for _ in range(2 * P):
         assert _run(hass, entry, coord, snap) == "og_soc_hold"
     assert hass.states.map[SWITCH] == "off"
-    # SOC reaches restart SOC: latch clears, normal hysteresis.
+    # SOC reaches restart SOC: latch clears; switch stays off.
     coord._offgrid_last_write = None
     snap = _snap(soc=50.0)
-    for _ in range(P - 1):
-        assert _run(hass, entry, coord, snap).startswith("og_pending:on")
-    assert _run(hass, entry, coord, snap) == "og_written:on"
-    assert hass.states.map[SWITCH] == "on"
+    assert _run(hass, entry, coord, snap) == "og_ok:off"
+    assert hass.states.map[SWITCH] == "off"
 
 
-def test_soc_latch_arms_on_plan_flip_and_releases_at_restart_soc():
+def test_soc_latch_arms_and_releases_at_restart_soc():
     # Islanded + EV charging at 40 %, above the 35 % reserve floor:
-    # the plan flipping out of discharge arms the latch even though
-    # the hard floor was never reached.
+    # the island gets released by the latch path even though the
+    # hard floor was never reached.
     hass, entry, coord, snap = _env(
         switch="on", action="discharge", soc=40.0, restart="50"
     )
     entry.options[CONF_RESERVE_SOC_PCT] = 35.0
     snap = _snap(soc=40.0, ev_state="charging")
-    assert _run(hass, entry, coord, snap) == "og_ok:on"
-    # Plan flips to a charge slot while on island: bypass write + arm.
-    coord.plan = SimpleNamespace(
-        current_slot=SimpleNamespace(action="charge_grid")
-    )
     assert _run(hass, entry, coord, snap) == "og_written:off"
     assert hass.states.map[SWITCH] == "off"
-    # The plan flips back while SOC stays below restart SOC: latched.
-    coord.plan = SimpleNamespace(
-        current_slot=SimpleNamespace(action="discharge")
-    )
+    # While SOC stays below restart SOC: latched.
     snap = _snap(soc=44.0, ev_state="charging")
     for _ in range(2 * P):
         assert _run(hass, entry, coord, snap) == "og_soc_hold"
@@ -423,10 +327,8 @@ def test_soc_latch_arms_on_plan_flip_and_releases_at_restart_soc():
     # even though the session is still running.
     coord._offgrid_last_write = None
     snap = _snap(soc=50.0, ev_state="charging")
-    for _ in range(P - 1):
-        assert _run(hass, entry, coord, snap).startswith("og_pending:on")
-    assert _run(hass, entry, coord, snap) == "og_written:on"
-    assert hass.states.map[SWITCH] == "on"
+    assert _run(hass, entry, coord, snap) == "og_ok:off"
+    assert hass.states.map[SWITCH] == "off"
 
 
 def test_soc_latch_does_not_arm_above_restart_soc():
@@ -960,4 +862,160 @@ def test_gen_cutoff_disabled_control_never_writes():
     hass, entry, coord, snap = _gc_env()
     entry.options[CONF_ENABLE_CONTROL] = False
     assert _gc_run(hass, entry, coord, snap) is None
+    assert hass.services.calls == []
+
+
+# ---------------------------------------------------------------------------
+# tou_discharge guard — the plan written onto the 6 TOU programs
+# ---------------------------------------------------------------------------
+
+TP = control.TOU_WRITE_PERSIST_EVALS
+TOU_BASE_TIMES = ["01:00", "05:00", "09:00", "13:00", "17:00", "21:00"]
+
+
+def _tou_states(soc="99", power="15000", voltage="49", charging="Disabled"):
+    states = {}
+    for i, t in enumerate(TOU_BASE_TIMES, start=1):
+        states[f"time.{PREFIX}_program_{i}_time"] = t
+        states[f"number.{PREFIX}_program_{i}_soc"] = soc
+        states[f"number.{PREFIX}_program_{i}_power"] = power
+        states[f"number.{PREFIX}_program_{i}_voltage"] = voltage
+        states[f"select.{PREFIX}_program_{i}_charging"] = charging
+    return states
+
+
+def _tou_plan(actions, batt_w=2000.0, soc_end=50.0):
+    first = datetime(2026, 10, 18, 0, 0)
+    return SimpleNamespace(slots=[
+        SimpleNamespace(
+            start=first + timedelta(hours=i), action=a,
+            battery_power_w=batt_w, soc_end_pct=soc_end,
+        )
+        for i, a in enumerate(actions)
+    ])
+
+
+def _tou_env(actions, mode="auto", states=None):
+    hass = _Hass(_tou_states() if states is None else states)
+    coord = _Coordinator(actions[0] if actions else "import", mode=mode)
+    coord.plan = _tou_plan(actions)
+    return hass, _Entry(), coord, _snap()
+
+
+def _tou_run(hass, entry, coord, snapshot):
+    return asyncio.run(
+        control._tou_discharge_guard(hass, entry, coord, snapshot)
+    )
+
+
+def _tou_converge(hass, entry, coord, snap, limit=40):
+    status = None
+    for _ in range(limit):
+        status = _tou_run(hass, entry, coord, snap)
+        if status in ("tou_ok", "tou_ok_unavail"):
+            break
+    return status
+
+
+def test_tou_guard_inactive_outside_executor_modes():
+    hass, entry, coord, snap = _tou_env(["discharge"] * 24, mode="manual")
+    assert _tou_run(hass, entry, coord, snap) is None
+    assert hass.services.calls == []
+
+
+def test_tou_guard_disabled_control_never_writes():
+    hass, entry, coord, snap = _tou_env(["discharge"] * 24)
+    entry.options[CONF_ENABLE_CONTROL] = False
+    assert _tou_run(hass, entry, coord, snap) is None
+    assert hass.services.calls == []
+
+
+def test_tou_guard_no_tou_entities():
+    hass = _Hass({SWITCH: "off"})
+    coord = _Coordinator("discharge")
+    coord.plan = _tou_plan(["discharge"] * 24)
+    assert _tou_run(hass, _Entry(), coord, _snap()) == "tou_no_entities"
+
+
+def test_tou_guard_requires_persistent_deviation():
+    # Anti-flap: the desired table must be stable for TP evaluations
+    # before the first field is written.
+    hass, entry, coord, snap = _tou_env(["discharge"] * 24)
+    for n in range(1, TP):
+        assert _tou_run(hass, entry, coord, snap) == f"tou_pending:{n}"
+        assert hass.services.calls == []
+    status = _tou_run(hass, entry, coord, snap)
+    assert status.startswith("tou_written:")
+    assert len(hass.services.calls) <= control.TOU_MAX_WRITES_PER_EVAL
+
+
+def test_tou_guard_writes_discharge_floor():
+    # A discharge-only day: every program drops to the reserve floor,
+    # grid charging disabled, voltage aligned with the low_SOC floor.
+    hass, entry, coord, snap = _tou_env(["discharge"] * 24)
+    assert _tou_converge(hass, entry, coord, snap) == "tou_ok"
+    for i in range(1, 7):
+        assert float(
+            hass.states.map[f"number.{PREFIX}_program_{i}_soc"]
+        ) == 35.0
+        assert float(
+            hass.states.map[f"number.{PREFIX}_program_{i}_voltage"]
+        ) == 47.5
+        assert hass.states.map[
+            f"select.{PREFIX}_program_{i}_charging"
+        ] == "Disabled"
+
+
+def test_tou_guard_charge_window_enables_grid():
+    # charge_grid slots become Grid-enabled programs with a ceiling.
+    actions = ["charge_grid"] * 4 + ["import"] * 20
+    hass, entry, coord, snap = _tou_env(actions)
+    assert _tou_converge(hass, entry, coord, snap) == "tou_ok"
+    charge = [
+        i for i in range(1, 7)
+        if hass.states.map[f"select.{PREFIX}_program_{i}_charging"]
+        == "Grid"
+    ]
+    assert charge
+    assert all(
+        float(hass.states.map[f"number.{PREFIX}_program_{i}_soc"]) == 50.0
+        for i in charge
+    )
+
+
+def test_tou_guard_backup_elevates_floor():
+    # backup mode raises every discharge window's floor to the
+    # backup reserve (default 80 %).
+    hass, entry, coord, snap = _tou_env(["discharge"] * 24, mode="backup")
+    assert _tou_converge(hass, entry, coord, snap) == "tou_ok"
+    for i in range(1, 7):
+        assert float(
+            hass.states.map[f"number.{PREFIX}_program_{i}_soc"]
+        ) == 80.0
+
+
+def test_tou_guard_restores_previous_table():
+    # Leaving executor modes restores the user's snapshot table.
+    hass, entry, coord, snap = _tou_env(["discharge"] * 24)
+    assert _tou_converge(hass, entry, coord, snap) == "tou_ok"
+    coord.mode = "manual"
+    status = _tou_run(hass, entry, coord, snap)
+    assert status.startswith("tou_restored:")
+    for i in range(1, 7):
+        assert float(
+            hass.states.map[f"number.{PREFIX}_program_{i}_soc"]
+        ) == 99.0
+        assert hass.states.map[
+            f"select.{PREFIX}_program_{i}_charging"
+        ] == "Disabled"
+
+
+def test_tou_guard_unsafe_data_blocks_writes():
+    hass, entry, coord, snap = _tou_env(["discharge"] * 24)
+    snap = EnergySnapshot(
+        timestamp=datetime.now(timezone.utc),
+        battery_soc_pct=50.0,
+        missing_entities=("sensor.x",),
+    )
+    assert _tou_run(hass, entry, coord, snap) == "tou_unsafe_data"
     assert hass.services.calls == []

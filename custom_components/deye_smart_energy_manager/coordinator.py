@@ -706,6 +706,7 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
             async_apply_gen_cutoff_guard,
             async_apply_offgrid_guard,
             async_apply_pv_curtail_guard,
+            async_apply_tou_discharge_guard,
             async_apply_zero_export_guard,
             async_manage_conflicting_automation,
         )
@@ -726,6 +727,11 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
         )
         if gc_state:
             self.plan_meta["gen_cutoff"] = gc_state
+        tou_state = await async_apply_tou_discharge_guard(
+            self.hass, self._entry, self, snapshot
+        )
+        if tou_state:
+            self.plan_meta["tou_discharge"] = tou_state
         og_state = await async_apply_offgrid_guard(
             self.hass, self._entry, self, snapshot
         )

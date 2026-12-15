@@ -38,7 +38,7 @@
 │  ├─ influx.py     precios REE desde InfluxDB (fallback PVPC)      │
 │  ├─ tou.py        diagnóstico TOU (read-only)                     │
 │  ├─ plan          EnergyPlan: acción/W batt/W grid/SOC por hora    │
-│  └─ control.py    ejecutor: switch carga + guardias zero-export/   │
+│  └─ control.py    ejecutor: guardias tou_discharge/zero-export/    │
 │                   off_grid/pv_curtail/charge_current + auto. PVPC  │
 └──────────────┬─────────────────────────────────────────────────────┘
                │ coordinator.data
@@ -72,7 +72,7 @@
 | `safe` | Solo monitoriza; ignora planes no validables | ❌ |
 | `solar_priority` | Autoconsumo puro (estrategia `solar`): descarga a demanda sin arbitraje — nunca carga de red por precio | ✅ si `enable_control` |
 | `economic` | Arbitraje agresivo (estrategia `economic`): precarga para todo déficit rentable + superficie de venta como `auto_export` | ✅ si `enable_control` |
-| `backup` | Reserva elevada (`backup_reserve_pct`, def. 80 %): solo optimiza el margen; isla bloqueada bajo el suelo (`og_backup_floor`) | ✅ si `enable_control` |
+| `backup` | Reserva elevada (`backup_reserve_pct`, def. 80 %): solo optimiza el margen; la reserva se materializa como suelo `program_soc` en las ventanas de descarga | ✅ si `enable_control` |
 | `target_soc` | Objetivo SOC a una hora: precarga en horas baratas / FV, suelo de trayectoria que bloquea descargas por debajo de lo necesario | ✅ si `enable_control` |
 | `auto` | Optimizador + ejecución verificada | ✅ si `enable_control` |
 
@@ -86,12 +86,12 @@ Escritura exclusivamente sobre entidades solarman (NO servicios `solarman.write_
 
 | Mecanismo | Entidades | Uso DSEM |
 |---|---|---|
-| TOU programas | `time.program_N_time`, `number.program_N_power/soc`, `select.program_N_charging` | Solo lectura/diagnóstico (`tou_*` en plan_meta) |
+| TOU programas | `time.program_N_time`, `number.program_N_power/soc/voltage`, `select.program_N_charging` | Guardia `tou_discharge` (v0.10.0): mapea el plan a las 6 ventanas — descarga → suelo `program_soc` = reserva + `charging` Disabled; carga → `Grid` + techo = `soc_end` del slot; bloqueo → `program_soc` = 99 %. Anti-flap: tabla deseada estable 4 evaluaciones, máx. 8 campos/ciclo; snapshot + restore de la tabla del usuario |
 | Carga de red | `switch.battery_grid_charging`, `number.battery_grid_charging_current` | Guardia `charge_current`: en slots `charge_grid` escribe los amperios del slot (`battery_power_w` ÷ tensión de batería); restaura 28 A al salir si el valor lo escribió DSEM |
 | Zero-export | `select.work_mode`, `switch.export_surplus`, `number.zero_export_power` | Guardia: mantiene `Zero Export To CT` / off / 20 W |
 | Límites | `number.battery_max_charging/discharging_current`, `number.grid_max_import/export_power` | Acotar potencia |
 | Modo trabajo | `select.work_mode`, `select.energy_pattern`, `select.time_of_use` | `work_mode` solo vía guardia zero-export |
-| Soporte de carga | `switch.off_grid` | Guardia: ON en slots `discharge` (única vía de descarga a carga), OFF el resto (bloquea carga de red); escritura solo tras 8 evaluaciones seguidas pidiendo el cambio (histéresis anti-ciclo-límite) |
+| Soporte de carga | `switch.off_grid` | Guardia **protectora** (v0.10.0): ya no ejecuta descargas (las gobierna la tabla TOU). ON solo con `grid_fault_entity` activo (fallo de neutro → isla con bypass) — la isla elegida desapareció; libera islas residuales/manuales tras 8 evaluaciones estables o al instante con SOC en suelo |
 | Curtail FV GEN | `number.fronius*ac_power_limit` (SunSpec WMaxLimPct, integración `fronius` core + Modbus TCP en el Datamanager) | Guardia `pv_curtail`: controlador P sobre `external_power` (objetivo +20 W, deadband 150 W) → techo % de 8,2 kW nominal; paso máx ±25 %/ciclo, escala 1,2; restaura 100 % al salir de modo ejecutor o en `auto_export` (solo si el valor actual lo escribió DSEM); autodetecta el number por platform `fronius` si no se configura `pv_limit_number_entity`; nominal configurable vía `pv_rated_w` |
 
 Reglas de seguridad (control.py): validación de dominio + límites, min-dwell
