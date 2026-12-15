@@ -94,9 +94,20 @@ agresivo con el arbitraje de precio.
 
 ### `solar_priority` — Prioridad solar
 
-Maximiza el **autoconsumo**: prioriza cargar batería con excedente FV y
-descargar para servir la vivienda antes de comprar a red. Útil cuando lo
-importante es no depender de la red aunque no sea el céntimo óptimo.
+Maximiza el **autoconsumo** (estrategia `solar` del optimizador):
+
+- La batería sirve **toda hora con déficit** (carga > FV) hasta el suelo
+  de reserva — incluidas las horas baratas en las que `auto` retendría
+  la carga para la punta.
+- **Nunca compra energía por arbitraje**: sin precarga en horas baratas
+  ni retención para horas caras. La única carga de red permitida es la
+  de protección del suelo de reserva (`soc_reserve_charge`), que puede
+  dispararse a cualquier precio.
+- El excedente FV siempre se almacena antes de verter — igual que en el
+  resto de modos.
+
+Útil cuando lo importante es no depender de la red aunque no sea el
+céntimo óptimo. Ejecuta con `enable_control` y mantiene el zero-export.
 
 ### `backup` — Reserva
 

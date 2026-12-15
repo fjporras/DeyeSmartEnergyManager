@@ -207,3 +207,28 @@ guardia) — ambos reversibles.
    el DSEM la reescribe a diario con el plan — no hay tabla "de fin de
    semana" separada que preservar (verificar si el selector expone
    granularidad de días).
+
+## 11. Diferenciación real de modos (roadmap)
+
+Hasta v0.9.20 los modos ejecutores `solar_priority`, `economic` y
+`backup` eran etiquetas: todos producían el mismo plan de arbitraje de
+mínimo coste — `PlannerInput` no recibía el modo. Se introduce
+`PlannerInput.strategy` como punto de extensión
+(`optimizer.STRATEGY_COST` / `STRATEGY_SOLAR`):
+
+| Modo | Estrategia | Semántica | Estado |
+|---|---|---|---|
+| `auto`, `auto_export` | `cost` | Arbitraje de mínimo coste | ✅ vigente |
+| `solar_priority` | `solar` | Autoconsumo puro: batería sirve TODA hora con déficit hasta la reserva; nunca carga de red por arbitraje; sin hold-for-expensive; la guardia de reserva sigue comprando si el suelo lo exige | ✅ implementado |
+| `economic` | `cost` (hoy) | Pendiente: arbitraje agresivo — candidato a venta batería→red cuando exista ejecutor TOU | ⏳ diseño pendiente |
+| `backup` | `cost` (hoy) | Pendiente: suelo de reserva elevado permanente, optimizando solo el margen por encima | ⏳ diseño pendiente |
+| `target_soc` | `cost` + constraint | Ya diferenciado (objetivo SOC/hora) | ✅ vigente |
+
+En la estrategia `solar` se desactivan `cheap_ok` (precarga económica)
+y `hold` (retención barata) — la batería drena a demanda en vez de
+esperar la punta. Con el modelo isla actual eso significa `off_grid`
+ON en toda hora con déficit; con el ejecutor TOU significará
+`program_soc` bajo permanente — la semántica sobrevive al cambio de
+superficie de escritura. `economic`/`backup` se definirán junto al
+ejecutor TOU, porque sus diferencias reales dependen de la superficie
+de escritura disponible (venta a red, suelos dinámicos).

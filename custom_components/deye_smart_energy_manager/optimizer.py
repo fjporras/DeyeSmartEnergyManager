@@ -34,6 +34,18 @@ _LOGGER = logging.getLogger(__name__)
 
 _UNKNOWN = -1.0  # internal sentinel for missing prices
 
+# --- Mode strategies ----------------------------------------------------
+# ``cost`` (auto/economic/backup): price arbitrage — precharge in cheap
+# hours to cover uncovered expensive deficits, hold the battery through
+# cheap hours so stored energy survives for them.
+# ``solar`` (solar_priority): self-consumption first — the battery serves
+# every deficit hour down to the reserve floor and PV surplus is always
+# stored before export; the planner never buys energy for economics (no
+# cheap-hour precharge, no hold-for-expensive). The reserve/SOC-target
+# guard still charges from grid when the floor demands it.
+STRATEGY_COST = "cost"
+STRATEGY_SOLAR = "solar"
+
 
 @dataclass(frozen=True)
 class BatteryParams:
@@ -66,6 +78,7 @@ class PlannerInput:
     soc_target_pct: float | None = None   # target_soc mode constraint
     target_idx: int | None = None         # slot that must end >= target
     pv_headroom_enabled: bool = True      # reserve room for same-day PV
+    strategy: str = STRATEGY_COST         # STRATEGY_COST | STRATEGY_SOLAR
 
 
 def _quantile(sorted_vals: list[float], q: float) -> float:
@@ -305,7 +318,10 @@ def optimize(inp: PlannerInput) -> EnergyPlan:
             cheap_ok = (
                 price is not None
                 and price <= cheap_thr
-                and (pv_fut[i + 1] > 0 or want_target)
+                and (
+                    (inp.strategy != STRATEGY_SOLAR and pv_fut[i + 1] > 0)
+                    or want_target
+                )
             )
             # Forced target charge: buy now only the stored energy that
             # strictly-cheaper deficit hours before the deadline cannot
@@ -432,7 +448,8 @@ def optimize(inp: PlannerInput) -> EnergyPlan:
                 # ON the battery feeds EVERY load, EV included — the
                 # only way to grid-feed the EV is holding discharge.
                 hold = (
-                    price is not None
+                    inp.strategy != STRATEGY_SOLAR
+                    and price is not None
                     and price <= cheap_thr
                     and pv_fut[i + 1] > 0.0
                 )

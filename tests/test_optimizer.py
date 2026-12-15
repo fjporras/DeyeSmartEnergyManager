@@ -4,7 +4,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from dsem import model
-from dsem.optimizer import BatteryParams, PlannerInput, optimize
+from dsem.optimizer import (
+    STRATEGY_SOLAR,
+    BatteryParams,
+    PlannerInput,
+    optimize,
+)
 
 T0 = datetime(2026, 10, 18, 0, 0)
 
@@ -377,3 +382,95 @@ def test_soc_target_above_soc_max_clamps_and_warns():
     # 99% > soc_max 95% -> clamped, still reachable at 95.
     assert "soc_target_above_soc_max" in plan.warnings
     assert plan.slots[8].soc_end_pct >= 94.5
+
+
+def _solar_input(prices=None, pv=None, load=None, bat=BAT):
+    inp = _inp(
+        prices or _arbitrage_prices(),
+        pv if pv is not None else [0.0] * 24,
+        load if load is not None else [2.0] * 24,
+        bat=bat,
+    )
+    return PlannerInput(
+        **{**inp.__dict__, "strategy": STRATEGY_SOLAR}
+    )
+
+
+def test_solar_priority_no_economic_grid_charge():
+    """solar_priority never buys energy for economics: no cheap-hour
+    precharge — the only grid charge allowed is the reserve guard."""
+    plan = optimize(_solar_input())
+    charged = [
+        s for s in plan.slots if s.action == model.ACTION_CHARGE_GRID
+    ]
+    assert all(s.reason == "soc_reserve_charge" for s in charged)
+    assert not any(
+        s.reason in (
+            "cheap_hour_precharge",
+            "soc_target_precharge",
+            "soc_target_forced_charge",
+        )
+        for s in plan.slots
+    )
+
+
+def test_solar_priority_serves_deficits_battery_first():
+    """With SOC above the reserve the battery covers every deficit —
+    including cheap hours that ``cost`` strategy would hold for the
+    expensive block."""
+    prices = _arbitrage_prices()
+    plan = optimize(_solar_input(prices))
+    # First deficit hours (battery well above the 35% reserve):
+    # discharge, never import/hold.
+    first = plan.slots[:2]
+    assert all(
+        s.action == model.ACTION_DISCHARGE and s.grid_power_w < 1.0
+        for s in first
+    )
+    # No cheap-hour hold anywhere in the plan.
+    assert not any(s.reason == "hold_for_expensive" for s in plan.slots)
+
+
+def test_solar_priority_differs_from_cost_strategy():
+    """The same input under ``cost`` holds the battery in cheap hours;
+    under ``solar`` it discharges — the strategies must diverge."""
+    prices = _arbitrage_prices()
+    cost_plan = optimize(_inp(prices, [0.0] * 24, [2.0] * 24))
+    solar_plan = optimize(_solar_input(prices))
+    assert any(
+        s.reason == "hold_for_expensive" for s in cost_plan.slots
+    )
+    assert not any(
+        s.reason == "hold_for_expensive" for s in solar_plan.slots
+    )
+    # Solar mode discharges in hours where cost mode holds/imports.
+    cheap = [s for s in solar_plan.slots if 2 <= s.start.hour <= 5]
+    assert any(
+        s.action == model.ACTION_DISCHARGE for s in cheap
+    ) or all(s.action == model.ACTION_CHARGE_GRID for s in cheap)
+
+
+def test_solar_priority_honors_reserve_floor():
+    """Self-consumption never drains below ``reserve_pct``: once the
+    floor binds, the guard flips coverage to the grid."""
+    plan = optimize(_solar_input())
+    assert all(s.soc_end_pct >= 35.0 - 0.2 for s in plan.slots)
+    # No discharge slot ends below the reserve floor — the guard buys
+    # grid energy instead (soc_reserve_charge), even at peak prices.
+    assert not any(
+        s.action == model.ACTION_DISCHARGE and s.soc_end_pct < 35.0
+        for s in plan.slots
+    )
+    assert any(
+        s.reason == "soc_reserve_charge" for s in plan.slots
+    )
+
+
+def test_solar_priority_still_stores_pv_surplus():
+    """PV handling is unchanged: surplus is stored first, the rest
+    exported."""
+    pv = [8.0 if 10 <= h <= 15 else 0.0 for h in range(24)]
+    plan = optimize(_solar_input(pv=pv))
+    midday = [s for s in plan.slots if 10 <= s.start.hour <= 15]
+    assert any(s.action == model.ACTION_CHARGE_PV for s in midday)
+    assert any(s.grid_power_w < 0 for s in midday)

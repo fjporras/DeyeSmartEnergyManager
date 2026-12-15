@@ -70,7 +70,7 @@
 | `shadow` («Simulación» en la UI) | Optimiza y publica planes; registro completo | ❌ nunca |
 | `manual` | Sin acciones automáticas ni recomendaciones activas | ❌ |
 | `safe` | Solo monitoriza; ignora planes no validables | ❌ |
-| `solar_priority` | Optimiza maximizando autoconsumo | ✅ si `enable_control` |
+| `solar_priority` | Autoconsumo puro (estrategia `solar`): descarga a demanda sin arbitraje — nunca carga de red por precio | ✅ si `enable_control` |
 | `economic` | Optimiza por mínimo coste | ✅ si `enable_control` |
 | `backup` | Mantiene reserva SOC configurable | ✅ si `enable_control` |
 | `target_soc` | Objetivo SOC a una hora: precarga en horas baratas / FV, suelo de trayectoria que bloquea descargas por debajo de lo necesario | ✅ si `enable_control` |
