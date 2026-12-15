@@ -16,6 +16,7 @@ PLATFORMS: list[Platform] = [
     Platform.SENSOR,
     Platform.SELECT,
     Platform.NUMBER,
+    Platform.SWITCH,
     Platform.TIME,
 ]
 

@@ -31,6 +31,9 @@ badges:
   - type: entity
     entity: switch.deye_sun_15k_sg05lp3_eu_sm2_battery_grid_charging
     name: Carga red
+  - type: entity
+    entity: switch.deye_smart_energy_manager_arbitraje_de_precio
+    name: Arbitraje
 sections:
   - type: grid
     column_span: 2

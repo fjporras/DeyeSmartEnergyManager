@@ -29,6 +29,10 @@ CONF_EV_POWER_ENTITY = "ev_power_entity"
 CONF_EV_METER_ENTITY = "ev_meter_entity"
 CONF_EV_LOAD_ENTITY = "ev_load_entity"
 
+# Runtime flag (dashboard switch): OFF degrades the price-arbitrage
+# strategies (cost/economic) to pure self-consumption planning.
+DEFAULT_ARBITRAGE_ENABLED = True
+
 # ---------------------------------------------------------------------------
 # Options keys (physical/optimizer parameters)
 # ---------------------------------------------------------------------------

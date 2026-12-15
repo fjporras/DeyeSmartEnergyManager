@@ -48,6 +48,7 @@ from .const import (
     CONF_RESERVE_SOC_PCT,
     CONF_SOC_MAX_PCT,
     CONF_SOC_MIN_PCT,
+    DEFAULT_ARBITRAGE_ENABLED,
     DEFAULT_BATTERY_USABLE_KWH,
     DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
     DEFAULT_CHARGE_EFFICIENCY,
@@ -100,7 +101,13 @@ from .optimizer import (
     optimize,
 )
 from .prices import build_price_series, series_from_points
-from .targets import KEY_SOC, KEY_TIME, target_slot_index, target_store
+from .targets import (
+    KEY_ARBITRAGE,
+    KEY_SOC,
+    KEY_TIME,
+    target_slot_index,
+    target_store,
+)
 from .tou import (
     active_program_index,
     grid_charge_allowed_hours,
@@ -515,6 +522,25 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
                 opts.get(CONF_PV_HEADROOM_ENABLED, DEFAULT_PV_HEADROOM_ENABLED)
             )
             self.plan_meta["pv_headroom"] = "on" if pv_headroom else "off"
+            strategy = {
+                MODE_SOLAR_PRIORITY: STRATEGY_SOLAR,
+                MODE_ECONOMIC: STRATEGY_ECONOMIC,
+            }.get(self.mode, STRATEGY_COST)
+            # Dashboard switch: arbitrage OFF degrades the cost-based
+            # strategies to pure self-consumption (solar) — same mode,
+            # no price-driven buys, discharge follows demand.
+            arbitrage = bool(
+                target_store(self.hass, self._entry.entry_id).get(
+                    KEY_ARBITRAGE, DEFAULT_ARBITRAGE_ENABLED
+                )
+            )
+            if not arbitrage and strategy in (
+                STRATEGY_COST,
+                STRATEGY_ECONOMIC,
+            ):
+                strategy = STRATEGY_SOLAR
+            self.plan_meta["arbitrage"] = "on" if arbitrage else "off"
+            self.plan_meta["strategy"] = strategy
             plan = optimize(
                 PlannerInput(
                     first_hour=price_series.first_hour,
@@ -532,10 +558,7 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
                     soc_target_pct=target_soc_pct,
                     target_idx=target_idx,
                     pv_headroom_enabled=pv_headroom,
-                    strategy={
-                        MODE_SOLAR_PRIORITY: STRATEGY_SOLAR,
-                        MODE_ECONOMIC: STRATEGY_ECONOMIC,
-                    }.get(self.mode, STRATEGY_COST),
+                    strategy=strategy,
                 )
             )
             if target_warn:

@@ -77,6 +77,15 @@ verificación. La guardia de exportación fuerza **cero vertido**
 (`work_mode = Zero Export To CT`, `export_surplus = off`, margen 20 W):
 el excedente solar va a la batería o lo recorta el inversor.
 
+**Interruptor «Arbitraje de precio»** (`switch.…_arbitraje_de_precio`,
+en la cabecera del panel Batería de Energy Hub): al apagarlo, los modos
+basados en coste (`auto`, `auto_export`, `economic`) pasan a planificar
+como `solar_priority` — la batería sirve toda hora con déficit hasta la
+reserva y **nunca compra por arbitraje** — sin cambiar de modo. Es un
+flag runtime: no recarga la integración ni rearma la gracia del
+ejecutor, y persiste entre reinicios. El sensor del optimizador lo
+muestra en `arbitrage`/`strategy` de `plan_meta`.
+
 ### `auto_export` — Auto + vertido a red
 
 Igual que `auto` pero la guardia de exportación se invierte:

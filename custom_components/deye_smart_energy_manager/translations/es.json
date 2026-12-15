@@ -169,6 +169,11 @@
         }
       }
     },
+    "switch": {
+      "arbitrage": {
+        "name": "Arbitraje de precio"
+      }
+    },
     "number": {
       "target_soc": {
         "name": "SOC objetivo"

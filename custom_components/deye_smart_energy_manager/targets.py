@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from .const import (
+    DEFAULT_ARBITRAGE_ENABLED,
     DEFAULT_TARGET_SOC_PCT,
     DEFAULT_TARGET_TIME,
     DOMAIN,
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
 
 KEY_SOC = "target_soc_pct"
 KEY_TIME = "target_time"  # "HH:MM" local wall-clock
+KEY_ARBITRAGE = "arbitrage_enabled"
 
 
 def target_store(hass: "HomeAssistant", entry_id: str) -> dict:
@@ -27,6 +29,7 @@ def target_store(hass: "HomeAssistant", entry_id: str) -> dict:
     store = hass.data.setdefault(DOMAIN, {}).setdefault(entry_id, {})
     store.setdefault(KEY_SOC, DEFAULT_TARGET_SOC_PCT)
     store.setdefault(KEY_TIME, DEFAULT_TARGET_TIME)
+    store.setdefault(KEY_ARBITRAGE, DEFAULT_ARBITRAGE_ENABLED)
     return store
 
 
