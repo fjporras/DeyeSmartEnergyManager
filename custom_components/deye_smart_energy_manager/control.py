@@ -1138,8 +1138,13 @@ async def _tou_discharge_guard(
                 )
             ),
         )
+    # Quantize so hour-to-hour plan jitter (tenths of a watt or SOC
+    # point) does not reset the anti-flap persistence counter — seen
+    # live 15-12: desired table drifted between evals and the guard
+    # could never reach the persist threshold.
     desired = tuple(
-        (p["time"], round(p["soc"], 1), round(p["power"], 1),
+        (p["time"], round(p["soc"] * 2) / 2,
+         round(p["power"] / 100) * 100,
          p["charging"], round(p["voltage"], 1))
         for p in plan_to_programs(plan, reserve)
     )
