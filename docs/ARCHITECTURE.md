@@ -86,7 +86,7 @@ Escritura exclusivamente sobre entidades solarman (NO servicios `solarman.write_
 
 | Mecanismo | Entidades | Uso DSEM |
 |---|---|---|
-| TOU programas | `time.program_N_time`, `number.program_N_power/soc/voltage`, `select.program_N_charging` | Guardia `tou_discharge` (v0.10.0): mapea el plan a las 6 ventanas — descarga → suelo `program_soc` = reserva + `charging` Disabled; carga → `Grid` + techo = `soc_end` del slot; bloqueo → `program_soc` = 99 %. Anti-flap: tabla deseada estable 4 evaluaciones, máx. 8 campos/ciclo; snapshot + restore de la tabla del usuario |
+| TOU programas | `time.program_N_time`, `number.program_N_power/soc/voltage`, `select.program_N_charging` | Guardia `tou_discharge` (v0.10.0): mapea el plan a las 6 ventanas — descarga → suelo `program_soc` = reserva + `charging` Disabled; carga → `Grid` + techo = `soc_end` del slot; bloqueo → `program_soc` = 99 %. Anti-flap: tabla deseada (cuantizada a 0,5 %/100 W) estable 4 evaluaciones, máx. 8 campos/ciclo; snapshot + restore de la tabla del usuario. Override de sesión VE (v0.10.2): con `ev_state` en carga la ventana en curso descarga a cap `ev_discharge_max_w` |
 | Carga de red | `switch.battery_grid_charging`, `number.battery_grid_charging_current` | Guardia `charge_current`: en slots `charge_grid` escribe los amperios del slot (`battery_power_w` ÷ tensión de batería); restaura 28 A al salir si el valor lo escribió DSEM |
 | Zero-export | `select.work_mode`, `switch.export_surplus`, `number.zero_export_power` | Guardia: mantiene `Zero Export To CT` / off / 20 W |
 | Límites | `number.battery_max_charging/discharging_current`, `number.grid_max_import/export_power` | Acotar potencia |

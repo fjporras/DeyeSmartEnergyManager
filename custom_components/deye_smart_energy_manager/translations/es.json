@@ -58,6 +58,7 @@
           "backup_reserve_pct": "SOC de reserva para cortes (modo backup)",
           "max_charge_w": "Potencia máxima de carga",
           "max_discharge_w": "Potencia máxima de descarga",
+          "ev_discharge_max_w": "Tope de descarga de batería con sesión VE (W)",
           "charge_efficiency": "Eficiencia de carga",
           "discharge_efficiency": "Eficiencia de descarga",
           "degradation_eur_kwh": "Coste de degradación de batería",

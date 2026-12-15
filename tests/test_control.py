@@ -1019,3 +1019,73 @@ def test_tou_guard_unsafe_data_blocks_writes():
     )
     assert _tou_run(hass, entry, coord, snap) == "tou_unsafe_data"
     assert hass.services.calls == []
+
+
+def test_tou_guard_ev_session_patches_active_window():
+    # While an EV session runs, the TOU window governing NOW becomes a
+    # discharge window floored at the reserve and capped at the EV cap
+    # — the "arrive ~16:00, feed the car PV+battery" pattern.
+    hass, entry, coord, snap = _tou_env(["import"] * 24)
+    snap = _snap(soc=50.0, ev_state="charging")
+    assert _tou_converge(hass, entry, coord, snap) == "tou_ok"
+    patched = [
+        i for i in range(1, 7)
+        if float(
+            hass.states.map[f"number.{PREFIX}_program_{i}_soc"]
+        ) == 35.0
+    ]
+    assert len(patched) == 1
+    i = patched[0]
+    assert float(
+        hass.states.map[f"number.{PREFIX}_program_{i}_power"]
+    ) == 5000.0
+    assert float(
+        hass.states.map[f"number.{PREFIX}_program_{i}_voltage"]
+    ) == 47.5
+    for j in range(1, 7):
+        if j == i:
+            continue
+        assert float(
+            hass.states.map[f"number.{PREFIX}_program_{j}_soc"]
+        ) == 99.0
+
+
+def test_tou_guard_ev_session_widens_discharge_cap():
+    # On an already-discharging window the cap widens to the EV cap
+    # (plan cap 2000 -> 5000) without touching the floor.
+    hass, entry, coord, snap = _tou_env(["discharge"] * 24)
+    snap = _snap(soc=50.0, ev_state="charging")
+    assert _tou_converge(hass, entry, coord, snap) == "tou_ok"
+    caps = [
+        float(hass.states.map[f"number.{PREFIX}_program_{i}_power"])
+        for i in range(1, 7)
+    ]
+    assert caps.count(5000.0) == 1   # only the governing window
+    assert caps.count(2000.0) == 5
+
+
+def test_tou_guard_ev_session_idle_no_override():
+    # No active session -> pure plan table, nothing patched.
+    hass, entry, coord, snap = _tou_env(["import"] * 24)
+    snap = _snap(soc=50.0, ev_state="sleep")
+    assert _tou_converge(hass, entry, coord, snap) == "tou_ok"
+    for i in range(1, 7):
+        assert float(
+            hass.states.map[f"number.{PREFIX}_program_{i}_soc"]
+        ) == 99.0
+
+
+def test_tou_guard_ev_session_respects_backup_floor():
+    # In backup mode the EV override never digs below the elevated
+    # reserve — the outage floor wins over the session.
+    hass, entry, coord, snap = _tou_env(
+        ["import"] * 24, mode="backup"
+    )
+    snap = _snap(soc=50.0, ev_state="charging")
+    assert _tou_converge(hass, entry, coord, snap) == "tou_ok"
+    socs = [
+        float(hass.states.map[f"number.{PREFIX}_program_{i}_soc"])
+        for i in range(1, 7)
+    ]
+    assert socs.count(80.0) == 1     # patched window floors at backup
+    assert socs.count(99.0) == 5

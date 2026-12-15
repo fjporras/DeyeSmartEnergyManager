@@ -22,6 +22,7 @@ CONF_PV_PEAK_TOMORROW_ENTITY = "pv_peak_tomorrow_entity"
 CONF_ENERGY_IMPORT_ENTITY = "energy_import_entity"
 CONF_ENERGY_EXPORT_ENTITY = "energy_export_entity"
 CONF_EV_STATE_ENTITY = "ev_state_entity"
+CONF_EV_DISCHARGE_MAX_W = "ev_discharge_max_w"
 CONF_EV_CURRENT_ENTITY = "ev_charge_current_entity"
 CONF_EV_POWER_ENTITY = "ev_power_entity"
 
@@ -149,6 +150,9 @@ DEFAULT_EV_STATE_ENTITY = "sensor.de_ev_charger_estado"
 DEFAULT_EV_CURRENT_ENTITY = "number.de_ev_charger_charge_current"
 DEFAULT_EV_POWER_ENTITY = "sensor.garaje_de_ev_charger_cargador_ve_potencia"
 DEFAULT_EV_VOLTAGE = 230.0
+# While an EV session is active the governing TOU window lets the
+# battery feed the node (house+EV) up to this cap — 0 disables.
+DEFAULT_EV_DISCHARGE_MAX_W = 5000.0
 
 # Grid-quality fault sensor (template binary_sensor fed by the
 # Fronius Smart Meter phase voltages): while ON the off_grid guard

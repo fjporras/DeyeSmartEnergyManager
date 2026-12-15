@@ -21,6 +21,7 @@ from .const import (
     CONF_ENERGY_EXPORT_ENTITY,
     CONF_ENERGY_IMPORT_ENTITY,
     CONF_EV_CURRENT_ENTITY,
+    CONF_EV_DISCHARGE_MAX_W,
     CONF_EV_POWER_ENTITY,
     CONF_EV_STATE_ENTITY,
     CONF_EXPORT_PRICE_EUR_KWH,
@@ -71,6 +72,7 @@ from .const import (
     DEFAULT_ENERGY_EXPORT_ENTITY,
     DEFAULT_ENERGY_IMPORT_ENTITY,
     DEFAULT_EV_CURRENT_ENTITY,
+    DEFAULT_EV_DISCHARGE_MAX_W,
     DEFAULT_EV_POWER_ENTITY,
     DEFAULT_EV_STATE_ENTITY,
     DEFAULT_EXPORT_PRICE_EUR_KWH,
@@ -438,6 +440,15 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                                 unit_of_measurement="W",
                             )
                         ),
+                        vol.Required(CONF_EV_DISCHARGE_MAX_W): selector.NumberSelector(
+                            selector.NumberSelectorConfig(
+                                min=0,
+                                max=24000,
+                                step=50,
+                                mode=selector.NumberSelectorMode.BOX,
+                                unit_of_measurement="W",
+                            )
+                        ),
                         vol.Required(CONF_CHARGE_EFFICIENCY): selector.NumberSelector(
                             selector.NumberSelectorConfig(
                                 min=0.5,
@@ -597,6 +608,9 @@ class DsemOptionsFlow(config_entries.OptionsFlow):
                     ),
                     CONF_MAX_DISCHARGE_W: options.get(
                         CONF_MAX_DISCHARGE_W, DEFAULT_MAX_DISCHARGE_W
+                    ),
+                    CONF_EV_DISCHARGE_MAX_W: options.get(
+                        CONF_EV_DISCHARGE_MAX_W, DEFAULT_EV_DISCHARGE_MAX_W
                     ),
                     CONF_CHARGE_EFFICIENCY: options.get(
                         CONF_CHARGE_EFFICIENCY, DEFAULT_CHARGE_EFFICIENCY

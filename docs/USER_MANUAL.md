@@ -180,6 +180,16 @@ topología actual (VE aguas arriba del relé, en el nodo común) la
 descarga on-grid lo cubre igual que a la casa: el lazo Zero Export To
 CT lee la demanda del coche y el Deye empuja batería/FV al nudo.
 
+**Override de sesión VE** (`ev_discharge_max_w`, por defecto 5.000 W —
+0 lo desactiva): mientras el cargador reporta sesión activa, la ventana
+TOU que gobierna ese momento se convierte en descarga — suelo =
+`reserve_soc_pct` y cap de potencia = este tope (si ya era de descarga,
+el cap sube al menos al tope; ventanas de carga `Grid` intactas). Al
+acabar la sesión la tabla vuelve al plan sola. Pensado para el patrón
+"llegada ~16:00 → el coche come de FV + batería hasta el tope". Ojo:
+requiere que la entidad de estado del cargador (`ev_state_entity`)
+funcione — con la telemetría Tuya caída el override no se activa.
+
 El **latch de SOC** se conserva para islas residuales: si `off_grid`
 quedó ON (p.ej. una isla manual) y el SOC baja del "Battery Restart
 SOC" del inversor (`number.*_battery_restart_soc`, 50 % aquí; si la

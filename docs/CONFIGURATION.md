@@ -50,6 +50,7 @@ compatible. Los errores se muestran por campo.
 | `backup_reserve_pct` | 80 | Reserva elevada para cortes — suelo de arbitraje e isla en modo `backup` |
 | `max_charge_w` | 4500 | Observado −4.06 kW pico horario (el límite teórico 5.3 kW no se alcanza) |
 | `max_discharge_w` | 4000 | Observado +3.25 kW pico horario (teórico 6.3 kW no se alcanza) |
+| `ev_discharge_max_w` | 5000 | Tope de potencia de batería durante una sesión VE: la ventana TOU en curso se convierte en descarga (suelo = reserva, cap = este valor); 0 desactiva el override |
 | `charge_efficiency` | 0.95 | |
 | `discharge_efficiency` | 0.95 | |
 | `degradation_eur_kwh` | 0.02 | Coste de ciclo estimado |

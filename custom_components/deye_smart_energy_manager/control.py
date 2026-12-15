@@ -71,10 +71,12 @@ from .const import (
     CONF_PV_LIMIT_NUMBER_ENTITY,
     CONF_PV_RATED_W,
     CONF_BACKUP_RESERVE_PCT,
+    CONF_EV_DISCHARGE_MAX_W,
     CONF_RESERVE_SOC_PCT,
     CONF_SOC_MAX_PCT,
     CONTROL_MODES,
     DEFAULT_BATT_NOMINAL_V,
+    DEFAULT_EV_DISCHARGE_MAX_W,
     DEFAULT_GRID_CHARGE_CURRENT_A,
     DEFAULT_GRID_CHARGE_SWITCH_ENTITY,
     DEFAULT_PV_RATED_W,
@@ -91,7 +93,11 @@ from .model import (
     ACTION_CHARGE_GRID,
     EnergySnapshot,
 )
-from .tou import TOU_NUM_PROGRAMS, plan_to_programs
+from .tou import (
+    TOU_NUM_PROGRAMS,
+    active_program_index,
+    plan_to_programs,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -157,6 +163,9 @@ OFFGRID_WRITE_PERSIST_EVALS = 8
 # fields (full-table convergence in ~4 evals at the 15-min cadence).
 TOU_WRITE_PERSIST_EVALS = 4
 TOU_MAX_WRITES_PER_EVAL = 8
+
+# EV charger state strings that mean "session running" (tuya_local).
+_EV_SESSION_STATES = ("charging", "charge", "cargando")
 
 # Grid-fault hold: the neutral-incident sensor can only measure the
 # unbalance while the house is grid-connected — the moment the guard
@@ -1148,6 +1157,41 @@ async def _tou_discharge_guard(
          p["charging"], round(p["voltage"], 1))
         for p in plan_to_programs(plan, reserve)
     )
+
+    # EV session override: while the charger reports an active session
+    # the window governing NOW serves the node from the battery — the
+    # "arrive ~16:00, charge PV+battery" pattern. ``Disabled`` windows
+    # only: a blocked window becomes a discharge window floored at the
+    # reserve and capped at ``ev_discharge_max_w``; an already-
+    # discharging window widens its cap to at least that value; Grid/
+    # Both charge windows keep their ceiling untouched. When the
+    # session ends the desired table reverts to the plan on its own.
+    ev_max_w = round(
+        float(
+            entry.options.get(
+                CONF_EV_DISCHARGE_MAX_W, DEFAULT_EV_DISCHARGE_MAX_W
+            )
+        ) / 100
+    ) * 100
+    if (
+        ev_max_w > 0
+        and snapshot.ev_state is not None
+        and snapshot.ev_state.lower() in _EV_SESSION_STATES
+    ):
+        idx = active_program_index(
+            [d[0] for d in desired], now.hour * 60 + now.minute
+        )
+        if idx is not None:
+            t, soc, power, charging, volt = desired[idx]
+            if charging == "Disabled":
+                if soc > reserve:      # blocked -> discharge window
+                    patched = (t, reserve, ev_max_w, charging, 47.5)
+                else:                  # widen the discharge cap
+                    patched = (
+                        t, soc, max(power, ev_max_w), charging, volt
+                    )
+                desired = desired[:idx] + (patched,) + desired[idx + 1:]
+
     targets = _tou_write_targets(prefix, desired)
 
     # Live diff: what actually needs writing?

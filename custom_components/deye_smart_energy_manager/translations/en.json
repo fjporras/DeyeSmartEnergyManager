@@ -58,6 +58,7 @@
           "backup_reserve_pct": "Backup reserve SOC (backup mode floor)",
           "max_charge_w": "Max battery charge power",
           "max_discharge_w": "Max battery discharge power",
+          "ev_discharge_max_w": "EV session battery discharge cap (W)",
           "charge_efficiency": "Charge efficiency",
           "discharge_efficiency": "Discharge efficiency",
           "degradation_eur_kwh": "Battery degradation cost",
