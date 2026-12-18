@@ -3,3 +3,32 @@ reoptimize:
   description: >-
     Forces an immediate refresh of the DSEM energy snapshot and, when the
     optimizer is enabled, recalculates the 24-48 h energy plan.
+
+generate_shadow_report:
+  name: Generate shadow report
+  description: >-
+    Generates the comparative Markdown report between what actually
+    happened (non-executor mode, e.g. manual) and what the Auto
+    (no-export) executor would have done — energy and cost. Written to
+    config/deye_smart_energy_manager/reports/.
+  fields:
+    period:
+      name: Period
+      description: Which period the report covers.
+      required: false
+      default: last_week
+      selector:
+        select:
+          options:
+            - value: last_week
+              label: Last full week (Mon-Sun)
+            - value: this_week
+              label: Current week so far
+            - value: last_month
+              label: Last calendar month
+            - value: this_month
+              label: Current month so far
+            - value: last_7_days
+              label: Last 7 days
+            - value: last_30_days
+              label: Last 30 days

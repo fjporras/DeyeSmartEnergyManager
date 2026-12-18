@@ -23,6 +23,7 @@ PLATFORMS: list[Platform] = [
 DsemConfigEntry = ConfigEntry[DsemCoordinator]
 
 SERVICE_REOPTIMIZE = "reoptimize"
+SERVICE_SHADOW_REPORT = "generate_shadow_report"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DsemConfigEntry) -> bool:
@@ -59,3 +60,18 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 await entry.runtime_data.async_request_refresh()
 
     hass.services.async_register(DOMAIN, SERVICE_REOPTIMIZE, _handle_reoptimize)
+
+    async def _handle_shadow_report(call: ServiceCall) -> None:
+        """Generate the weekly/monthly shadow comparative report."""
+        from .report import async_generate_shadow_report
+
+        period = call.data.get("period", "last_week")
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.state is ConfigEntryState.LOADED:
+                await async_generate_shadow_report(
+                    hass, entry, entry.runtime_data, period
+                )
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_SHADOW_REPORT, _handle_shadow_report
+    )

@@ -170,6 +170,19 @@ SENSORS: tuple[DsemSensorDescription, ...] = (
         value_fn=lambda s, c: s.battery_soc_pct,
     ),
     DsemSensorDescription(
+        key="shadow_report",
+        translation_key="shadow_report",
+        icon="mdi:file-compare",
+        device_class=SensorDeviceClass.MONETARY,
+        native_unit_of_measurement="EUR",
+        value_fn=lambda s, c: (
+            c.shadow_report.get("delta_cost_eur") if c.shadow_report else None
+        ),
+        attributes_fn=lambda s, c: (
+            dict(c.shadow_report) if c.shadow_report else {"status": "none"}
+        ),
+    ),
+    DsemSensorDescription(
         key="export_price",
         translation_key="export_price",
         icon="mdi:transmission-tower-export",

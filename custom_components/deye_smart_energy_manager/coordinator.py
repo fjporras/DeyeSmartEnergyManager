@@ -180,6 +180,11 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
         self._ev_resid_on = 0
         self._ev_resid_off = 0
         self._ev_resid_session = False
+        # Shadow counterfactual accumulator + last generated report
+        # (shadow.py / report.py — active in non-executor modes)
+        self._shadow_acc: dict | None = None
+        self._shadow_last_ts: datetime | None = None
+        self.shadow_report: dict | None = None
 
     # -- public properties -------------------------------------------------
 
@@ -822,6 +827,9 @@ class DsemCoordinator(DataUpdateCoordinator[EnergySnapshot]):
         )
         if control_state:
             self.plan_meta["control"] = control_state
+        from .shadow import async_shadow_tick
+
+        await async_shadow_tick(self.hass, self._entry, self, snapshot)
         return snapshot
 
     async def _async_log_plan(self, plan: EnergyPlan) -> None:

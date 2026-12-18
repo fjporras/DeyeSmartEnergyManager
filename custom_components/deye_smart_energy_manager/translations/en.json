@@ -151,6 +151,9 @@
       },
       "export_price": {
         "name": "Export price"
+      },
+      "shadow_report": {
+        "name": "Shadow report"
       }
     },
     "select": {
@@ -194,6 +197,16 @@
     "reoptimize": {
       "name": "Reoptimize",
       "description": "Forces an immediate refresh of the DSEM energy snapshot and plan."
+    },
+    "generate_shadow_report": {
+      "name": "Generate shadow report",
+      "description": "Generates the comparative report between what actually happened and what the Auto (no-export) executor would have done.",
+      "fields": {
+        "period": {
+          "name": "Period",
+          "description": "Which period the report covers."
+        }
+      }
     }
   }
 }

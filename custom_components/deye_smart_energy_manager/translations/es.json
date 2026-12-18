@@ -151,6 +151,9 @@
       },
       "export_price": {
         "name": "Precio de excedentes"
+      },
+      "shadow_report": {
+        "name": "Informe sombra"
       }
     },
     "select": {
@@ -194,6 +197,16 @@
     "reoptimize": {
       "name": "Reoptimizar",
       "description": "Fuerza una actualización inmediata del snapshot energético y del plan de DSEM."
+    },
+    "generate_shadow_report": {
+      "name": "Generar informe sombra",
+      "description": "Genera el informe comparativo entre lo sucedido y lo que habría hecho el ejecutor Auto (sin vertido).",
+      "fields": {
+        "period": {
+          "name": "Periodo",
+          "description": "Periodo que cubre el informe."
+        }
+      }
     }
   }
 }
